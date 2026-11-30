@@ -1,0 +1,236 @@
+# syno-restic — design
+
+Date: 2026-11-30. Status: draft for approval.
+
+## Intent
+
+A DSM 7 package that replaces Hyper Backup with restic. It is a complete app, like Hyper Backup: the backup
+plans, their schedule, the storage destinations and the restores are all set up from its own interface. Behind
+the scenes the schedule, the run history and the notifications are DSM's Task Scheduler, so the app does not
+reimplement them.
+
+Why: Hyper Backup's repository format can only be read by Hyper Backup, and it reaches Google Drive through
+Synology's own OAuth app, whose API quota every Synology customer shares (2026-11-29: «403 Queries per minute»,
+the task was suspended after 15 h and the last good backup was two weeks old). restic is an open format, readable
+from any machine, and rclone reaches the cloud with the user's own credentials.
+
+Open source (MIT, like dsmagnet), aimed at SynoCommunity. It starts small, with rclone towards Google Drive and
+SFTP, and lets the community add the rest.
+
+## Goals
+
+- Back up shared folders (and sub-folders) to a restic repository, on a schedule, with a retention policy.
+- Destinations through rclone: Google Drive and SFTP first. Connecting an account happens in the interface.
+- Schedule and notifications are Task Scheduler tasks, created and kept in sync by the app.
+- Overview: per plan, last run (result, duration, data added), next run, repository size, snapshot count.
+- Snapshot browser: pick a snapshot, walk its tree, restore files or folders to their original place or to
+  another folder, or download a single file.
+- Back up what Hyper Backup's «application» backup covers: DSM configuration and package data.
+- Package without privileges (`run-as: package`).
+
+## Non-goals (for now)
+
+- Destinations other than Drive and SFTP (S3, B2, Storage Box, ... come later through rclone or restic's own
+  backends, from the community).
+- Bare-metal restore of a whole NAS from the interface. A written runbook is enough at first.
+- Running on DSM 6.
+- Backing up other machines to the NAS (that is Active Backup's job).
+- Our own scheduler, our own mail or notification system.
+
+## Anti-goals
+
+- A package that needs root, or asks the user to edit privilege files. DSM blocks third-party packages that
+  run as root, and the workarounds break DSM's security model.
+- A backup that silently records an empty folder because an encrypted share was not mounted.
+- Secrets (repository password, cloud tokens) readable by anyone but the package and root, or sent back to the
+  browser after they are saved (the one exception: the recovery kit, on an explicit request).
+- Root doing anything an admin did not ask for (see «Trust»).
+- Lock-in of our own: the repository must stay a plain restic repository, usable with the restic CLI and no app.
+
+## Constraints
+
+- DSM 7 refuses third-party packages with `run-as: system`: the package runs as its own user. Reading every
+  shared folder needs root.
+- DSM's Task Scheduler API is admin-only: `SYNO.Core.TaskScheduler` (list, get, set, delete, run,
+  set_enable, get_history_status_list, get_history_log) and `SYNO.Core.TaskScheduler.Root` (create and set
+  tasks that run as root). Seen on DSM 7.2.2-72806.
+- restic and rclone are native binaries: one package per architecture (x86_64 and aarch64 first).
+- Encrypted shared folders are eCryptfs mounts: when locked, the folder exists and is empty.
+- Google Drive accepts 750 GB of uploads a day per user, and rclone's default OAuth client is shared by every
+  rclone user (the same trap as Hyper Backup's). The user needs their own Google OAuth client.
+- A first upload can take days: runs must survive a missed day, never overlap, and resume from the packs already
+  uploaded.
+- Tests run in CI (as in dsmagnet), not on the NAS. DSM-specific behaviour is verified by hand on a real NAS.
+
+## Approaches
+
+1. **Go binary + an API registered with DSM (picked by vjt).** One Go binary is both the package's web API
+   (authenticated by DSM: admin users only) and the command that Task Scheduler's root tasks run (backup,
+   restore, prune). The interface is a page in DSM's main menu, like dsmagnet; it creates and updates the root
+   tasks through DSM's own Task Scheduler API, inside the admin's session. Cost: a build per architecture and a
+   Go toolchain; SynoCommunity's build system already works that way, and Go is what restic and rclone are
+   written in. Risk: whether DSM 7 lets a third-party package register its own API. Fallback: the same binary
+   as a CGI under `/webman/3rdparty/syno-restic/` that checks the DSM session itself.
+2. **CGI scripts in shell or Python.** Faster to start, but it depends on DSM's system Python, the session check
+   is ours to write, and JSON in shell is miserable. Rejected for an open-source project.
+3. **Backrest in Container Manager, with Synology glue around it.** Rejected: Container Manager is missing on
+   many ARM models, reading the shares means mounting `/volume1` into the container (root in all but name), and
+   Backrest knows nothing of Task Scheduler.
+
+## Design
+
+### Pieces
+
+- `syno-restic` — the Go binary, in the package's `bin/`, next to the bundled `restic` and `rclone` (pinned
+  versions, checksums verified at build time).
+  - `syno-restic api` — answers the web API (DSM WebAPI worker or CGI, decided by the first milestone).
+  - `syno-restic run backup <plan>` / `run restore <job>` / `run prune <plan>` / `run check <plan>` — what the
+    root tasks execute.
+- The interface — static HTML, CSS and JavaScript modules, no build step (as in dsmagnet), served by DSM from
+  `/webman/3rdparty/syno-restic/`, listed in DSM's main menu for administrators. English and Italian.
+- Task Scheduler tasks — user-defined scripts owned by root, one per backup plan, plus short-lived ones for
+  restores. Named `syno-restic: <plan name>` so the user can tell them apart in Task Scheduler.
+
+### Where things live
+
+`/var/packages/syno-restic/var/` (the package's own data dir, owned by the package user, mode 700):
+
+| path | what |
+|---|---|
+| `config.json` | plans and destinations, without secrets |
+| `secrets/` | repository passwords, `rclone.conf` (600) |
+| `cache/` | restic cache |
+| `runs/<plan>/<timestamp>.json` | one summary per run: result, duration, files and bytes new/changed/added, snapshot id, errors |
+| `logs/` | full output of each run, rotated |
+| `jobs/<id>.json` | restore requests |
+| `run/` | locks |
+
+The root tasks write here as root and hand the files back to the package user before they exit.
+
+### Plans
+
+A plan is: a destination (an rclone remote and a path, or an SFTP target), a restic repository password, a list
+of sources (shared folders or folders inside them), excludes, retention (keep daily / weekly / monthly / yearly
+counts, or keep-all), an upload limit, options («DSM configuration», «package data», per package), and a
+schedule. The schedule is stored in Task Scheduler, not in `config.json`: the app reads it back from there, so
+editing the task in Task Scheduler and editing it in the app cannot disagree.
+
+### A backup run (root task)
+
+1. Check the plan's integrity (see «Trust»), then take the plan's lock. If a previous run still holds it (a first
+   upload lasting days), exit 0 while that run is making progress, and non-zero, so the user is mailed, when its
+   progress file has not moved for 24 hours. Separately, a run fails when the plan's last snapshot is older than
+   an alarm age (default: three times the schedule's interval) and no run is making progress. (My call: a run
+   skipped in silence is the two-week gap that started this project.)
+2. Check every source exists and is non-empty, and that every encrypted share in the plan is mounted; otherwise
+   fail without creating a snapshot.
+3. If asked: export the DSM configuration (`synoconfbkp export`), dump the system PostgreSQL (`pg_dumpall`, run
+   as `postgres`) and list the installed packages, into a staging folder that is backed up with the sources. The
+   package data dirs (`@appconf`, `@appdata`, `@apphome` of the chosen packages) are backed up in place, as extra
+   sources: no copy. (My call: a copy costs disk and time, and in place keeps the reference NAS's snapshot paths.)
+4. `restic backup` with the plan's sources, excludes, upload limit and `--json`; Synology thumbnails
+   (`@eaDir`), recycle bins and temp folders are always excluded. The summary goes to `runs/`.
+5. On success, `restic forget` with the retention and `prune` with a cap on how much it may repack (a prune
+   re-uploads, and that counts against the destination's daily limits). Every snapshot carries the tag
+   `plan:<id>`, and `forget` only touches this host's snapshots with this plan's tag, so several plans (or
+   several NASes) can share one repository. Prune takes a per-repository lock, not a per-plan one. (My call.)
+6. Exit code: 0 on a saved snapshot (also when some files were unreadable, which the summary records), non-zero
+   otherwise, so Task Scheduler's «notify on abnormal termination» mails the user.
+
+### Trust
+
+Root runs what the package user can write (`config.json`, `jobs/`), and a package process that reads data from
+a cloud remote is attack surface. Root must never do more than an admin asked. (My call, the three rules below.)
+
+- The package's code (binaries and the interface's files under `target/`) must not be writable by the package
+  user; the spike checks how DSM installs it, and the install scripts fix it if needed. Otherwise a compromised
+  package process rewrites the interface and acts with the admin's session.
+- When the admin saves a plan or a restore, the interface (code the package user cannot change) computes the
+  SHA-256 of its canonical JSON and writes it into the root task's command line through the admin-only Task
+  Scheduler API. The root task refuses to run when the file no longer matches. The package user can write the
+  file but cannot change the task.
+- Root also checks that sources and restore targets are inside shared folders (or the package-data dirs the plan
+  names), never elsewhere in the filesystem.
+
+### Repository password
+
+Generated by the app by default (the user can type their own). Before the plan is saved, the interface makes the
+user download a recovery kit: password, repository location, and the rclone remote's settings, as a small text
+file to keep off the NAS. After that the password never goes back to the browser, except through an explicit
+«download the recovery kit again» action. (My call: without a copy off the NAS the backup is noise.)
+
+### Uninstall
+
+DSM asks whether to keep the package's data. The Task Scheduler tasks stay behind, because package scripts have
+no admin session to delete them: the app has a «remove from Task Scheduler» action, the uninstall notes say to
+use it first, and a leftover task whose binary is gone fails, so the user is mailed. (My call.)
+
+### Scheduling and notifications
+
+The interface writes the schedule into the plan's Task Scheduler task with `SYNO.Core.TaskScheduler.Root`
+(create/set), from the admin's browser session. Notifications are Task Scheduler's own setting on that task
+(«send run details by email», always or only on failure), exposed as a checkbox in the plan. The run history in
+the overview combines Task Scheduler's history (`get_history_status_list`) with our run summaries.
+
+### Destinations and accounts
+
+- Google Drive: the user enters their own OAuth client ID and secret (the interface links to a short guide),
+  then authorises: the interface shows the `rclone authorize "drive" <id> <secret>` command to run on any
+  computer with a browser, and the user pastes the resulting token. The backend writes the remote with
+  `rclone config create` (non-interactive). Scope `drive.file` by default, optional shared drive.
+- SFTP: host, port, user, path, and either a password or a key that the package generates (the public half is
+  shown to be added on the server).
+- Creating a repository (`restic init`) or connecting to an existing one (checked with `restic cat config`)
+  happens in the destination step of the plan wizard.
+
+### Snapshot browser and restore
+
+- Snapshots per plan (`restic snapshots --json`), the tree of one snapshot listed folder by folder
+  (`restic ls --json <snapshot> <folder>`), search by name (`restic find`). These run in the backend as the
+  package user: they only read the repository.
+- Download a single file: the backend streams `restic dump`.
+- Restore files or folders: the interface writes a job (snapshot, paths, target: the original location or
+  another folder, what to do with existing files), creates a one-off root task `syno-restic: restore <id>`,
+  runs it, follows its progress, and deletes the task when it ends.
+
+### Overview
+
+Per plan: state (idle, running, failed), last run with its summary, next run (from Task Scheduler), snapshot
+count, repository size (`restic stats --mode raw-data`, cached), data added per run over time.
+
+### Locks
+
+Backups and restores of the same plan never run together (plan lock). Browsing works while a backup runs:
+restic's read locks allow it. Prune takes restic's exclusive lock and runs only after a backup.
+
+## Milestones (one GitHub issue each)
+
+0. **Spike.** On DSM 7.2: can a third-party package register a WebAPI, or do we go CGI? Can the browser, in an
+   admin session, create a root user-defined task with `SYNO.Core.TaskScheduler.Root`? If DSM wants the admin's
+   password again, the interface asks for it; if it refuses outright, the app shows the exact task (command,
+   schedule) for the user to create by hand once and finds it again with `list`. Who owns the package's files
+   under `target/`. Build a package that bundles restic and rclone for x86_64 and aarch64. Answers go into this
+   document.
+1. **Engine and package.** `syno-restic run backup|prune|check` driven by `config.json`, written by hand; the
+   package installs the binaries and the data dir; CI builds the packages and runs the tests. the reference NAS moves
+   from the current shell script to it, on the same repository (same host and paths, so restic keeps finding the
+   parent snapshot; the shell version's snapshots get the `plan:<id>` tag with `restic tag --add`).
+2. **Plans from the interface.** Destinations (Drive, SFTP), plan wizard, schedule and notifications through Task
+   Scheduler.
+3. **Overview and stats.**
+4. **Snapshot browser, download and restore.**
+5. **System and apps.** Restore of the DSM configuration and of package data from the interface, plus the
+   bare-metal runbook, drilled on a real NAS.
+6. **SynoCommunity.** Port the build to spksrc and submit.
+
+## Left to the builder
+
+- Go layout, API shapes, the interface's look (close to dsmagnet's), the guide text.
+- How the root tasks find the binary across package upgrades (a stable path under `/var/packages/syno-restic/`).
+- Log rotation, how long run summaries are kept.
+- How the interface follows a running restore (polling the job file is enough).
+
+## Current state
+
+A shell version (`bin/backup`, `bin/syno-restic`) runs the reference NAS's backup today with the paths and the destination
+written into the scripts. It stays until milestone 1 replaces it.

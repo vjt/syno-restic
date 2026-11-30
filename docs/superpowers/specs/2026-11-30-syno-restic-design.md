@@ -284,3 +284,31 @@ Milestone 0, filled in as the spike goes. Reference NAS: DS216+II, DSM 7.2.2-728
   state in the README: the interface is package-writable too, so a compromised package process could tamper with
   the page an admin opens next; that is true of every DSM 7 third-party package with a UI, and the sealed engine
   at least keeps root from acting without an admin's visit.
+
+### Root tasks from an admin session (Task 1 steps 2-3 and Task 6, 2026-12-01)
+
+Measured from a page in a temporary admin's DSM session (no DSM UI clicks: the parameters come from DSM's own
+`webman/modules/TaskSchedulerUtils/TaskSchedulerUtils.js` and from `get` on an existing task). Every parameter
+value is JSON-encoded in the form body, as DSM's client does; the header `X-SYNO-TOKEN` carries the session token.
+
+- `SYNO.Core.User.PasswordConfirm` `auth` v2 `{password}` → `{SynoConfirmPWToken}`. DSM's own UI asks for it
+  before saving any root «script» task.
+- `SYNO.Core.TaskScheduler.Root` `create` v4 and `set` v4 **need** `SynoConfirmPWToken` (error 152 without it).
+  `SYNO.Core.TaskScheduler` `run` v2 and `delete` v2 (`tasks: [{id, real_owner: "root"}]`) do not.
+- The token is reusable: one token served create, set and a second create within seconds. Lifetime: see below.
+- Parameters for create: `name`, `owner: "root"`, `enable`, `type: "script"`, `schedule` (`date_type` 0 = by
+  weekday with `week_day` "0,1,…", 1 = by date with `date` "Y/n/j" and `repeat_date`; `hour`, `minute`,
+  `repeat_hour`, `repeat_min`, `last_work_hour`, `monthly_week`, `version: 4`), `extra` (`script`,
+  `notify_enable`, `notify_if_error`, `notify_mail`). Returns `{id}`.
+- The task runs as root: a probe task wrote `uid=0(root)` into `/tmp`, read back over ssh. Exit code and times come
+  back from `get_history_status_list` v1 `{id}`. `get_history_log` v1 needs `timestamp` as a JSON *string* (a number
+  gives 4800) and returns empty `script_out` unless Task Scheduler's «save output» setting is on: our runs must
+  write their own summaries, as the design says.
+- **Task ids are reused and their history is not cleared**: a new task got id 6 and inherited the 2018 history of
+  a deleted task 6. The overview must ignore history older than the task's own creation.
+- A third-party page under `/webman/3rdparty/<pkg>/`, same origin as DSM: the session cookie alone is refused
+  (error 119); a same-origin `GET /webman/login.cgi` from the page returns the session's `SynoToken`, and with it
+  the call succeeds. The app needs no login of its own when opened from DSM. (A cross-origin page cannot read
+  that response, so this does not weaken DSM's CSRF protection; the backend must never fetch it server-side.)
+- Milestone 2 consequence: every plan save (create or set of its root task) asks the admin's password, as DSM's own
+  Task Scheduler does. Running a backup now, or deleting a plan, does not.

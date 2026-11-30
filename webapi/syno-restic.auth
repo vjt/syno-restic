@@ -1,1 +1,0 @@
-{"allow_user": ["admin"], "ip_checking": false, "name": "syno-restic", "privilege": "com.github.vjt.syno-restic", "timeout": -2}

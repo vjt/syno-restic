@@ -19,10 +19,10 @@ CGO_ENABLED=0 GOOS=linux GOARCH=$goarch go build -trimpath -ldflags "-s -w -X ma
   -o "$work/pkg/bin/syno-restic" ./cmd/syno-restic
 tools/fetch-bins.sh "$goarch" "$work/pkg/bin"
 cp -R ui "$work/pkg/ui"
-cp -R webapi "$work/pkg/webapi"
+
 chmod -R u+rwX,go+rX,go-w "$work/pkg"
 # shellcheck disable=SC2086
-tar -C "$work/pkg" $own -czf "$work/spk/package.tgz" bin ui webapi
+tar -C "$work/pkg" $own -czf "$work/spk/package.tgz" bin ui
 
 sed -e "s/@VERSION@/$version/" -e "s/@ARCH@/$dsmarch/" spk/INFO.in > "$work/spk/INFO"
 cp -R spk/conf spk/scripts "$work/spk/"

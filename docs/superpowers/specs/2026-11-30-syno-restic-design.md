@@ -312,3 +312,19 @@ value is JSON-encoded in the form body, as DSM's client does; the header `X-SYNO
   that response, so this does not weaken DSM's CSRF protection; the backend must never fetch it server-side.)
 - Milestone 2 consequence: every plan save (create or set of its root task) asks the admin's password, as DSM's own
   Task Scheduler does. Running a backup now, or deleting a plan, does not.
+- The confirmation token expires: reused after 8 minutes it gives error 152 again. Each plan save asks the password.
+
+### The package's API (Task 5, 2026-12-01)
+
+- **DSM refuses `webapi-desc` from an unsigned package**: installing 0.0.3 failed with error 320, «non-synology-signed
+  package should not use internal worker», and left 0.0.2 running. The API is a plain CGI.
+- DSM executes `*.cgi` under `/webman/3rdparty/syno-restic/` as the package user (uid 110444), and **with no session
+  check at all**: an unauthenticated `curl` got a 200 from our binary. The binary must refuse before doing anything.
+- `/usr/syno/synoman/webman/modules/authenticate.cgi`, run from our CGI with the inherited environment, prints the
+  session's user and exits 0 only with the session cookie **and** a valid `X-SYNO-TOKEN`: cookie only → exit 7,
+  wrong token → exit 7, no session → exit 5. That is the check, and it keeps DSM's CSRF protection.
+- Admin check: `synogroup` is not executable by the package user; `/etc/group`'s `administrators` line is readable
+  and lists local admins. Domain and LDAP admins are not there: milestone 2 accepts local admins only, and says so.
+- Not cut by DSM: a CGI response streamed for 75 s arrived whole. Longer runs not measured; milestone 4 measures
+  before relying on it for downloads.
+- Not tested: a non-admin user's session (no such account on the reference NAS during the spike).

@@ -1,0 +1,12 @@
+{
+  ".url": {
+    "com.github.vjt.syno-restic": {
+      "type": "url",
+      "title": "syno-restic",
+      "desc": "restic backups for DSM",
+      "icon": "images/icon-{0}.png",
+      "url": "/webman/3rdparty/syno-restic/index.html",
+      "allUsers": false
+    }
+  }
+}

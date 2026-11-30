@@ -1,0 +1,4 @@
+#!/bin/sh
+# Spike: record which user DSM runs this script as, then do nothing.
+echo "$(date '+%F %T') preupgrade $(id)" >> /var/packages/syno-restic/var/lifecycle.log 2>/dev/null || true
+exit 0

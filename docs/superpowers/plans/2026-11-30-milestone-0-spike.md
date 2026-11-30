@@ -2,136 +2,108 @@
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
-**Goal:** Answer, on a real DSM 7.2 NAS, the four questions the design leaves to the spike, with a minimal installable package as the probe, and write the answers into the design.
+**Goal:** Answer, on a real DSM 7.2 NAS, the questions the design leaves to the spike, using a minimal installable package as the probe, and write the answers into the design.
 
-**Architecture:** A throwaway-thin Go binary (`syno-restic`) with three subcommands (`version`, `whoami`, `api`), packaged as a DSM 7 `.spk` per architecture with restic and rclone bundled, plus a one-page probe UI that, from an admin's DSM session, calls the package's API and creates, runs and deletes a root task through Task Scheduler's API. The package skeleton, the build and the CI are kept for milestone 1; the probe page and the probe API are not.
+**Architecture:** Recon first (what DSM already does, read from the NAS and from DSM's own UI traffic), then a thin package: a Go binary that only reports `version`, built per architecture with restic and rclone bundled, installed on the reference NAS to measure ownership, sealing, the API path and root tasks. The skeleton, build and CI are kept for milestone 1; the probe page is not.
 
-**Tech Stack:** Go (stdlib only), POSIX sh for the SPK scripts, plain HTML/JS modules for the probe page, GitHub Actions.
+**Tech Stack:** Go (stdlib only), POSIX sh for SPK scripts and tools, plain HTML/JS for the probe page, GitHub Actions.
 
 **Spec:** `docs/superpowers/specs/2026-11-30-syno-restic-design.md`
 
+**Revised 2026-12-01** after a Fable review: recon before code, sealing and upgrades measured, the password confirmation built in, `armv8`, digests committed, probe commands that never run package-writable code as root.
+
 ## Global Constraints
 
-- DSM 7 only; reference NAS: DS216+II (platform braswell, x86_64), DSM 7.2.2-72806.
-- `conf/privilege`: `{"defaults": {"run-as": "package"}}`. Never root, never `run-as: system`.
-- Bundled versions pinned: restic 0.20.0 (`restic_0.20.0_linux_<arch>.bz2`), rclone v1.76.0 (`rclone-v1.76.0-linux-<arch>.zip`); the build verifies both against the releases' `SHA256SUMS` and fails on mismatch.
-- Architectures: x86_64 (Go/restic `amd64`) and aarch64 (`arm64`).
-- Package name `syno-restic`, display name «syno-restic», maintainer vjt, MIT.
-- Tests run in CI (GitHub Actions), not on the NAS and not on the Pi. DSM behaviour is checked by hand on the reference NAS.
-- No secrets, hostnames or personal data in the public repo (the current `bin/` shell version moves out of the way in Task 1).
-- Mirror dsmagnet's layout and tools (`spk/`, `tools/build-spk.sh`, `tools/check-spk.sh`, `tools/ci-test.sh`, `.github/workflows/ci.yml`) unless this plan says otherwise.
+- DSM 7 only; reference NAS: DS216+II (braswell, x86_64), DSM 7.2.2-72806.
+- `conf/privilege`: `{"defaults": {"run-as": "package"}}`.
+- restic 0.20.0 and rclone v1.76.0, verified against SHA-256 digests **committed in the repo** (`tools/bins.sha256`), with `sha256sum -c`.
+- INFO `arch` values: `x86_64` and `armv8` (DSM family names; Go `amd64` / `arm64`). The armv8 package is built in CI and never installed in this milestone: record it as such.
+- Package `syno-restic`, maintainer vjt, MIT. `dsmappname` and the `ui/config` key: `com.github.vjt.syno-restic`.
+- Tests run in CI only. DSM behaviour is checked by hand on the reference NAS.
+- Root never executes a file the package user can write and never writes into a directory the package user can write (a symlink there lets the package user aim root's write anywhere).
+- The probe logs redact passwords, `SynoConfirmPWToken`, session ids and `SynoToken`. Raw logs stay out of the repo.
+- Nothing nas-specific in tracked files from now on (the repo goes public later: see Task 2).
 
 ## Review Focus
 
-- The SPK installs on a model whose platform is not literally `x86_64` (braswell): DSM must accept the INFO `arch` value. Pinned by the install check in Task 4.
-- A tampered or truncated download of restic/rclone: the build must fail, not ship it. Pinned by `TestVerifySHA256Mismatch` in Task 2.
-- A non-admin DSM user calling the package API: must be refused. Pinned by the manual check in Task 5.
-- The root task created by the probe is left behind after a failure: the probe must delete it in every path, and the findings record how to find leftovers. Pinned by the manual check in Task 6.
-- Package files writable by the package user (the design's trust rule): measured in Task 4; if writable, the fix (postinst) is part of the findings, not left for later.
+- DSM resets ownership of package files on start, upgrade or repair: the seal must be measured across all of them (Task 4).
+- A request with no DSM session reaches our binary: must be refused before doing anything (Task 5).
+- `SynoConfirmPWToken` expiring between plan saves: what milestone 2 must do (Task 6).
+- A failed probe leaves a root task behind: every exit path deletes it, and the findings say how to list leftovers (Task 6).
+- Long requests (snapshot listings, downloads) cut by DSM's CGI time limit: measured (Task 5).
 
 ---
 
-### Task 1: Repository layout and the Go binary
+### Task 1: Recon, no code
+
+On the reference NAS (`ssh root@<nas>`) and in DSM's web UI (browser DevTools network panel).
+
+- [ ] **Step 1:** Third-party API registration: `grep -l webapi-desc /var/packages/*/conf/resource`; for each hit, read the `webapi-desc` block and the `.api`/`.lib` files it names. Record the descriptor format, whether any non-Synology package uses it, and whether `.lib` entries bind a `.so` (unusable from a static Go binary) or a CGI.
+- [ ] **Step 2:** In DSM, as an admin, create a «user-defined script» task owned by root by hand, with the network panel open. Record every call: `SYNO.Core.User.PasswordConfirm` (method, version, parameters, the token it returns), `SYNO.Core.TaskScheduler.Root` `create` (all parameters), then `run`, `get_history_status_list`, `get_history_log`, `delete`. Redact the password and tokens. Delete the task.
+- [ ] **Step 3:** How DSM launches a third-party app page: open an installed third-party app (dsmagnet) from the main menu, record the URL and parameters, and whether the page can read the DSM session's `SynoToken` (URL parameter, `GET /webman/login.cgi`, or nothing: then the app logs in itself with `SYNO.API.Auth`, as dsmagnet does).
+- [ ] **Step 4:** Write the findings into a new «Spike results» section of the design. Commit: `Spike: recon of DSM's API registration, root tasks and app launch`.
+
+### Task 2: Skeleton and CI
 
 **Files:**
-- Move: `bin/backup`, `bin/syno-restic`, `etc/*`, `deploy.sh` → `legacy/` (unchanged; nas keeps running it until milestone 1)
-- Create: `go.mod` (module `github.com/vjt/syno-restic`, Go 1.27)
-- Create: `cmd/syno-restic/main.go`
-- Create: `internal/probe/probe.go`, `internal/probe/probe_test.go`
-- Create: `LICENSE` (MIT), `.gitignore` (`dist/`, `build/`)
-- Modify: `README.md` (what the project is, link to the design, «legacy/ is the shell version running today»; no hostnames)
+- Remove from the tracked tree: `bin/`, `etc/`, `deploy.sh` (the shell version). They move, unchanged, to the private deploy repo that already holds this host's files; nas keeps running them until milestone 1. Before the repo goes public its history is rewritten without them (milestone 1's issue).
+- Create: `go.mod` (`github.com/vjt/syno-restic`, Go 1.27), `cmd/syno-restic/main.go` (`version` only; anything else: usage on stderr, exit 2), `cmd/syno-restic/main_test.go`
+- Create: `VERSION` (`0.0.1`), `LICENSE` (MIT), `.gitignore` (`dist/`, `build/`)
+- Create: `.github/workflows/ci.yml` (job `test`: `go vet ./...`, `go test ./...`)
+- Modify: `README.md` (what the project is, link to the design; no hostnames)
 
-**Interfaces:**
-- Produces: `probe.Version() string` (from `-ldflags -X main.version`), `probe.WhoAmI() WhoAmI` where `type WhoAmI struct { UID, EUID, GID int; User string; Groups []int }`, `probe.ServeCGI(w io.Writer, env map[string]string) error` writing a CGI response (`Content-Type: application/json`, blank line, body `{"success":true,"data":{"version":...,"whoami":...}}`).
-- CLI: `syno-restic version`, `syno-restic whoami` (JSON on stdout), `syno-restic api` (CGI: reads env, writes response to stdout). Unknown subcommand: usage on stderr, exit 2.
+- [ ] **Step 1:** `TestVersion`: running `main` with `version` prints the `-X main.version` value and exits 0; with `nope` exits 2.
+- [ ] **Step 2:** Implement; CI green.
+- [ ] **Step 3:** Commit: `Go skeleton and CI; shell version moved out of the public tree`.
 
-- [ ] **Step 1:** Write `TestServeCGIShape`: output starts with `Content-Type: application/json\r\n\r\n` and the body unmarshals to `success == true` with `data.version` equal to `Version()`.
-- [ ] **Step 2:** Write `TestWhoAmIMatchesOS`: `WhoAmI().UID == os.Getuid()`, `EUID == os.Geteuid()`.
-- [ ] **Step 3:** Push and run CI (`tools/ci-test.sh`, Task 3 adds it; until then `go test ./...` in the workflow): both FAIL (undefined).
-- [ ] **Step 4:** Implement `internal/probe` and `cmd/syno-restic/main.go`.
-- [ ] **Step 5:** CI: `go vet ./... && go test ./...` PASS.
-- [ ] **Step 6:** Commit: `Go probe binary; shell version moved to legacy/`.
-
-### Task 2: Fetch and verify restic and rclone
+### Task 3: SPK build
 
 **Files:**
-- Create: `tools/fetch-bins.sh` (args: `<goarch>` `<outdir>`; downloads the two pinned release assets and their `SHA256SUMS`, verifies, unpacks to `<outdir>/restic` and `<outdir>/rclone`, mode 755)
-- Create: `tools/versions.env` (`RESTIC_VERSION=0.20.0`, `RCLONE_VERSION=v1.76.0`)
-- Create: `internal/build/verify.go`, `internal/build/verify_test.go` (the checksum check, in Go so it is tested; `tools/fetch-bins.sh` calls `go run ./internal/build/cmd/verify`)
-- Create: `internal/build/cmd/verify/main.go`
+- Create: `tools/bins.sha256` (four lines: the restic `.bz2` and rclone `.zip` assets for amd64 and arm64, digests from the releases' `SHA256SUMS`, checked by hand once against the release page)
+- Create: `tools/fetch-bins.sh <goarch> <outdir>` (downloads the two assets, `sha256sum -c` against `tools/bins.sha256`, unpacks `restic` and `rclone` into `<outdir>`, mode 755; `set -eu`)
+- Create: `spk/INFO.in` (`package`, `version`, `arch`, `os_min_ver="7.0-40000"`, `displayname`, `maintainer`, `description`, `dsmuidir="ui"`, `dsmappname="com.github.vjt.syno-restic"`), `spk/conf/privilege`, `spk/conf/resource` (`{}`), `spk/scripts/*` (every lifecycle script appends `$(date) <script> $(id)` to `/var/packages/syno-restic/var/lifecycle.log`, then exits 0)
+- Create: `ui/config` (key `com.github.vjt.syno-restic`, admin only, `allUsers: false`), `ui/index.html` (a stub that says «syno-restic probe»), `ui/images/` icons (reuse dsmagnet's `tools/make-icons.sh` approach)
+- Create: `tools/build-spk.sh <goarch>`, `tools/check-spk.sh <spk>` (INFO present and `arch` matches the ELF machine of all three binaries; `package.tgz` holds `bin/{syno-restic,restic,rclone}` and `ui/`)
+- Modify: `.github/workflows/ci.yml` (matrix amd64/arm64: build, check, upload `dist/syno-restic-<version>-<arch>.spk`)
 
-**Interfaces:**
-- Produces: `build.VerifySHA256(file string, sums io.Reader, name string) error` — finds `name` in a `SHA256SUMS` listing, compares with the file's digest; errors: `ErrNotListed`, `ErrMismatch`.
+- [ ] **Step 1:** Implement; CI builds both packages and `check-spk.sh` passes.
+- [ ] **Step 2:** Commit: `SPK build for x86_64 and armv8`.
 
-- [ ] **Step 1:** Tests `TestVerifySHA256OK`, `TestVerifySHA256Mismatch` (one byte changed → `ErrMismatch`), `TestVerifySHA256NotListed` (→ `ErrNotListed`), with a fixture file and a hand-made sums listing.
-- [ ] **Step 2:** CI: FAIL.
-- [ ] **Step 3:** Implement `VerifySHA256` and the `verify` command (exit 1 with the error on stderr).
-- [ ] **Step 4:** Implement `tools/fetch-bins.sh` (`set -eu`, `curl -fsSL`, release URLs `https://github.com/restic/restic/releases/download/v${RESTIC_VERSION}/…` and `https://github.com/rclone/rclone/releases/download/${RCLONE_VERSION}/…`).
-- [ ] **Step 5:** CI: tests PASS; a workflow step runs `tools/fetch-bins.sh amd64 build/bin-amd64` and `arm64`, then `file` shows static ELF for each arch.
-- [ ] **Step 6:** Commit: `Fetch pinned restic and rclone, verified against SHA256SUMS`.
+### Task 4: Install, ownership and sealing
 
-### Task 3: SPK build, check and CI
+Manual on the reference NAS (`ssh … 'cat > /tmp/x.spk' < file`: `scp` does not work there).
 
-**Files:**
-- Create: `spk/INFO.in` (`package="syno-restic"`, `version="@VERSION@"`, `arch="@ARCH@"`, `os_min_ver="7.0-40000"`, `displayname="syno-restic"`, `maintainer="vjt"`, `description=…`, `dsmuidir="ui"`, `dsmappname="SYNO.SDS.SynoRestic"`), `spk/conf/privilege`, `spk/conf/resource` (`{}` for now; Task 5 adds to it), `spk/scripts/*` (copy dsmagnet's minimal set: start-stop-status exits 0, the rest exit 0)
-- Create: `tools/build-spk.sh` (args `<goarch>`; builds `syno-restic` with `CGO_ENABLED=0 GOOS=linux GOARCH=<goarch>`, fetches bins, assembles `package.tgz` with `bin/{syno-restic,restic,rclone}` and `ui/`, writes `dist/syno-restic-<version>-<dsm-arch>.spk`)
-- Create: `tools/check-spk.sh` (asserts the `.spk` contains INFO, `package.tgz`, conf, scripts; `package.tgz` contains the three binaries for the right ELF machine; INFO `arch` matches)
-- Create: `tools/ci-test.sh` (as in dsmagnet: push, wait for the run, print the result)
-- Create: `.github/workflows/ci.yml` (jobs: `test` = vet + test; `spk` matrix amd64/arm64 = build + check, upload the `.spk` as artifacts)
-- Create: `VERSION` (`0.0.1`), the single source of the package version
+- [ ] **Step 1:** `synopkg install` 0.0.1 (x86_64). If DSM rejects the `arch`, record what it accepts, fix, rebuild.
+- [ ] **Step 2:** Record: `id syno-restic`; owner and mode of every file **and directory** under `target/`, `var/` and the `ui/` path DSM serves; `lifecycle.log` (which user each script ran as).
+- [ ] **Step 3:** Seal as root: `chown -R root:root target && chmod -R go-w target`. Check the UI page still loads and `synopkg stop/start` work. Record ownership after each of: stop/start, a reboot of the package service, an upgrade to 0.0.2 (bump `VERSION`, CI build), `synopkg repair` if offered, uninstall.
+- [ ] **Step 4:** Record the verdict in «Spike results»: can root keep a sealed copy across the package's life, and how (for example: a root task re-seals after every upgrade, or the root tasks run a root-owned copy outside `target/` installed by an admin-confirmed root task). If nothing holds, say so: the design's trust section changes. Commit: `Spike: package ownership and sealing`.
 
-**Interfaces:**
-- Consumes: Task 1 binary, Task 2 `tools/fetch-bins.sh`.
-- Produces: `dist/syno-restic-0.0.1-x86_64.spk`, `dist/syno-restic-0.0.1-aarch64.spk` as CI artifacts.
+### Task 5: The package's API
 
-- [ ] **Step 1:** Write `tools/check-spk.sh` first and run it in CI against a missing file: FAIL.
-- [ ] **Step 2:** Implement `tools/build-spk.sh`, the `spk/` files and the workflow.
-- [ ] **Step 3:** CI: both matrix legs build and `check-spk.sh` PASS; artifacts attached.
-- [ ] **Step 4:** Commit: `SPK build for x86_64 and aarch64, checked in CI`.
-
-### Task 4: Install on the reference NAS and measure ownership
-
-Manual, on the reference NAS (`ssh root@<nas>`; `scp` does not work there, pipe through `ssh … 'cat > /tmp/x.spk'`).
-
-- [ ] **Step 1:** `/usr/syno/bin/synopkg install /tmp/syno-restic-0.0.1-x86_64.spk`. Expected: installs. If DSM rejects `arch="x86_64"`, try the platform list SynoCommunity uses for its x64 group, record which value works, fix `spk/INFO.in` and rebuild.
-- [ ] **Step 2:** Record: the package user and group (`id syno-restic`), owner and mode of every file under `/var/packages/syno-restic/target/` and of `/var/packages/syno-restic/var/`, and whether the package user can write `target/bin/syno-restic` (`su -s /bin/sh syno-restic -c 'test -w …'`).
-- [ ] **Step 3:** If the package user can write `target/`, find a fix in the install scripts that keeps working across upgrades (e.g. postinst cannot chown as the package user: check what user the scripts run as with `whoami` into a log) and record it. If no fix exists, record that, because it changes the design's trust rule.
-- [ ] **Step 4:** Commit the findings so far to the design doc's new «Spike results» section: `Spike: install and ownership on DSM 7.2`.
-
-### Task 5: The package's API: WebAPI or CGI
+Following Task 1 step 1: the `webapi-desc` CGI path if third parties can use it, else a CGI under `/webman/3rdparty/syno-restic/`.
 
 **Files:**
-- Create: `spk/webapi/SYNO.SynoRestic.Info.lib` (one API, `SYNO.SynoRestic.Info`, method `get`, `authLevel: 1`, `allowUser: ["admin.local", "admin.domain", "admin.ldap"]`, pointing at `syno-restic api`)
-- Modify: `spk/conf/resource` (register it, in DSM 7's `webapi` resource worker format)
-- Create: `ui/cgi/api.cgi` (fallback: execs `../../bin/syno-restic api`)
-- Modify: `internal/probe/probe.go`: `ServeCGI` checks the session in the fallback path by calling `/usr/syno/synoman/webman/modules/authenticate.cgi` with the request's cookies and `X-SYNO-TOKEN`, and refuses (`success:false`, error 105) unless the user is in `administrators`.
+- Create: `ui/api.cgi` (or the `webapi-desc` files): runs `bin/syno-restic api`, which answers `{"success":true,"data":{"version":…,"user":…}}` for an admin session and `{"success":false,"error":{"code":105}}` otherwise.
+- Create: `internal/dsmauth/` — `Check(env map[string]string) (user string, err error)`: runs `/usr/syno/synoman/webman/modules/authenticate.cgi` with the inherited CGI environment, then checks admin membership with DSM's own tool (`synogroup --get administrators`, which also covers domain and LDAP admins if DSM lists them there: measure).
+- Modify: `cmd/syno-restic/main.go` (`api` subcommand)
 
-**Interfaces:**
-- Produces: the probe page (Task 6) calls `GET /webapi/entry.cgi?api=SYNO.SynoRestic.Info&method=get&version=1` (WebAPI) or `GET /webman/3rdparty/syno-restic/cgi/api.cgi` (fallback). Both answer `{"success":true,"data":{"version":…,"whoami":…}}`.
+- [ ] **Step 1:** Unit test the response shape only (`TestAPIRefusedShape`, `TestAPIOKShape`), with `Check` replaced by a function value.
+- [ ] **Step 2:** CI green; install 0.0.3 on the NAS.
+- [ ] **Step 3:** Manual, record each: no cookie; cookie without `X-SYNO-TOKEN`; non-admin user; admin. Expected: only the last succeeds. Record whether our binary runs at all for the unauthenticated requests (if DSM's WebAPI path does not stop them first, it adds nothing over CGI).
+- [ ] **Step 4:** Time limit: a hidden `api?sleep=N` that streams one line per second for N seconds (removed in Task 7); record where DSM cuts it (decides CGI vs a daemon for milestone 4's browsing and downloads).
+- [ ] **Step 5:** Record the decision in «Spike results». Commit: `Spike: package API on DSM 7.2`.
 
-- [ ] **Step 1:** Test `TestServeCGIRefusesNonAdmin`: with an injected authenticator returning user `bob`, groups `users` → `success:false`, error 105. `TestServeCGIAdmin`: groups include `administrators` → `success:true`. (The authenticator is an interface so the test does not need DSM.)
-- [ ] **Step 2:** CI: FAIL; implement; CI: PASS.
-- [ ] **Step 3:** Manual, NAS: install, log in to DSM as an admin, call the WebAPI URL with the session's `SynoToken`. Record: does DSM load the package's API, does it run as the package user, does a non-admin user get refused?
-- [ ] **Step 4:** Same for the fallback CGI.
-- [ ] **Step 5:** Record the decision (WebAPI or CGI) in «Spike results», with the evidence. Commit: `Spike: package API on DSM 7.2`.
-
-### Task 6: Root task from the admin's session
+### Task 6: Root task from the app
 
 **Files:**
-- Create: `ui/index.html`, `ui/probe.js` (a single page, admin only, shown in DSM's main menu; buttons «Check API», «Create, run and delete a root task»; prints every request and response)
-- Create: `ui/config` (DSM app entry, as dsmagnet's `ui/config`, `allUsers: false`)
+- Modify: `ui/index.html`, create `ui/probe.js`: one button, «root task probe». It asks for the admin password, calls `SYNO.Core.User.PasswordConfirm`, then `SYNO.Core.TaskScheduler.Root` `create` with the parameters recorded in Task 1 (name `syno-restic: spike`, owner root, command `/usr/bin/id; /usr/bin/env`, no schedule), `run`, polls `get_history_status_list`, reads `get_history_log`, `delete`. A `finally` deletes the task whenever a task id exists. The page log redacts the password and tokens.
 
-**Interfaces:**
-- Consumes: Task 5 API URL.
-- The probe calls, in order: `SYNO.Core.TaskScheduler.Root` `create` (owner root, type user-defined script, command `/var/packages/syno-restic/target/bin/syno-restic whoami > /var/packages/syno-restic/var/whoami.json`, name `syno-restic: spike`, disabled schedule), `SYNO.Core.TaskScheduler` `run`, then `get_history_status_list` until it ends, then the API again to read `whoami.json`, then `delete`. Every exit path (including errors) calls `delete` when a task id exists.
-
-- [ ] **Step 1:** Manual, NAS: open the page as admin, run the probe. Record the exact request parameters `create` needed (read them from DSM's own Task Scheduler UI requests in the browser's network panel if the first try fails), whether DSM asked for the password again (and how: an extra parameter, a separate call), the `whoami.json` result (expected `uid 0`), and that the task is gone afterwards (`SYNO.Core.TaskScheduler` `list`).
-- [ ] **Step 2:** Run it as a non-admin user: expected refused by DSM.
-- [ ] **Step 3:** Record in «Spike results»: the working parameter set for create/run/delete, the password behaviour, and what milestone 2 must do if `create` is refused (the hand-made task path from the design).
-- [ ] **Step 4:** Commit: `Spike: root tasks from the admin session`.
+- [ ] **Step 1:** Run it as admin. Record: the history log shows `uid=0`; whether `run`, `set` and `delete` also need the confirmation token; how long the token lasts (retry `set` after 1, 5, 15 minutes); the task is gone at the end (`list`).
+- [ ] **Step 2:** Run as non-admin: refused by DSM.
+- [ ] **Step 3:** Record in «Spike results», including what milestone 2 must ask the admin on each plan save. Commit: `Spike: root tasks from the app`.
 
 ### Task 7: Close the spike
 
-- [ ] **Step 1:** Update the design: replace each spike question with its answer, adjust milestone 1's scope if an answer changes it, and list what is thrown away (probe page, `whoami`, `api` probe body).
-- [ ] **Step 2:** Uninstall the probe package from the NAS (`synopkg uninstall syno-restic`), confirm no `syno-restic:` task is left in Task Scheduler.
-- [ ] **Step 3:** Commit: `Spike closed: answers in the design`; close the milestone 0 issue with a link to the commit.
+- [ ] **Step 1:** Update the design with every answer: rewrite «Trust» with the measured ownership and sealing, the token flow under «Scheduling», the API path, the CGI time limit, and milestone 1's adjusted scope. List what is thrown away (probe page, `api?sleep`).
+- [ ] **Step 2:** Uninstall the probe from the NAS, confirm no `syno-restic:` task is left.
+- [ ] **Step 3:** Commit: `Spike closed: answers in the design`; close issue #1 with a link to the commit.

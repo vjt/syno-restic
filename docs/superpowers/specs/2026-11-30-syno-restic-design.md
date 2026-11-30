@@ -139,6 +139,10 @@ editing the task in Task Scheduler and editing it in the app cannot disagree.
 
 ### Trust
 
+**Open, settled by milestone 0** (Fable review, 2026-12-01): DSM gives the package user ownership of the package's
+files, so the rules below need a root-owned copy of the code that survives upgrades, and root must not write into
+directories the package user can write (the run summaries and logs go through the package user instead).
+
 Root runs what the package user can write (`config.json`, `jobs/`), and a package process that reads data from
 a cloud remote is attack surface. Root must never do more than an admin asked. (My call, the three rules below.)
 

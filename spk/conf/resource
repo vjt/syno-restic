@@ -1,1 +1,13 @@
-{}
+{
+  "webapi-desc": {
+    "apis": [
+      {
+        "type": "cgi",
+        "api-dir": "webapi",
+        "link-name": "syno-restic",
+        "lib": ["webapi/syno-restic.api"],
+        "auth": ["webapi/syno-restic.auth"]
+      }
+    ]
+  }
+}

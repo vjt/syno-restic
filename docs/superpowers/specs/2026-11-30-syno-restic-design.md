@@ -240,3 +240,28 @@ restic's read locks allow it. Prune takes restic's exclusive lock and runs only 
 
 A shell version (`bin/backup`, `bin/syno-restic`) runs the reference NAS's backup today with the paths and the destination
 written into the scripts. It stays until milestone 1 replaces it.
+
+## Spike results
+
+Milestone 0, filled in as the spike goes. Reference NAS: DS216+II, DSM 7.2.2-72806.
+
+### API registration (recon, 2026-12-01)
+
+- `conf/resource` → `webapi-desc` → `apis[]` has two kinds of entries. Every package using it on the reference NAS
+  is Synology-signed (Container Manager's maintainer field says Docker Inc., but it ships from Synology).
+  - `"type": "webapi"` with `.lib` files: each API's `lib` points to a `.so` that DSM's API server loads
+    (`/var/packages/ContainerManager/target/webapi/container/SYNO.Docker.Container.so`), with `authLevel`,
+    `allowUser` (`admin.local`, `admin.domain`, `admin.ldap`), `runAs`. Unusable from a static Go binary.
+  - `"type": "cgi"` with an `.api` file and an `.auth` file (Download Station, Audio Station, File Station, Note
+    Station). The `.api` maps each API name to a CGI path, versions, methods and `runAs`
+    (`"SYNO.DownloadStation.Info": {"path": "DownloadStation/info.cgi", "runAs": "DownloadStation", …}`); the
+    `.auth` says who may call it (`{"allow_user": ["admin", "local"], "privilege": "…", "timeout": -2}`); the
+    entry also carries `api-dir` and `link-name`. This is the shape a Go CGI could use, with DSM doing the session
+    check, if DSM accepts it from a third-party package: Task 5 tests that.
+- Third-party UIs are served through `/usr/syno/synoman/webman/3rdparty/<name>` → symlink to the package's `ui/`.
+
+### Ownership (first look, 2026-12-01)
+
+- An installed third-party package (dsmagnet, `run-as: package`): `/var/packages/dsmagnet/target/` and its `ui/`
+  are owned by `dsmagnet:dsmagnet`. The package user can rewrite its own code, as the review said. Task 4 measures
+  whether root can keep a sealed copy.

@@ -328,3 +328,23 @@ value is JSON-encoded in the form body, as DSM's client does; the header `X-SYNO
 - Not cut by DSM: a CGI response streamed for 75 s arrived whole. Longer runs not measured; milestone 4 measures
   before relying on it for downloads.
 - Not tested: a non-admin user's session (no such account on the reference NAS during the spike).
+
+### What the spike changes (closed 2026-12-01)
+
+These override the sections above where they disagree.
+
+1. **API**: a CGI under `/webman/3rdparty/syno-restic/`, not a registered WebAPI (DSM refuses it for unsigned
+   packages). Every request first runs `authenticate.cgi` and checks `/etc/group`'s `administrators`; anything else
+   gets error 105 before any work. Local admins only for now.
+2. **Root never runs code from the package tree.** Each install or upgrade, the interface asks the admin to approve
+   the engine: a root task (password confirmation) copies `bin/` into a root-owned directory outside
+   `/var/packages/syno-restic/` after checking each file's SHA-256 against digests the interface carries, and the
+   plan tasks run that copy. Root writes run summaries and logs through the package user (`su -s /bin/sh
+   syno-restic -c …`), never directly into package-writable directories.
+3. **Scheduling**: plan save = `PasswordConfirm` + `TaskScheduler.Root` create/set (the token lasts minutes);
+   run now and delete = no password. The page gets the session token from `/webman/login.cgi`.
+4. **Overview**: Task Scheduler history is keyed by task id and ids are reused: ignore entries older than the plan's
+   task creation; our own run summaries are the source of truth for results.
+5. **Packages**: `x86_64` installs; `armv8` built but never installed.
+6. Thrown away: the probe page, `api?sleep=N`, the probe fields of `api`. Kept: the skeleton, `tools/`, CI,
+   `authenticate.cgi` + `/etc/group` check.

@@ -265,3 +265,22 @@ Milestone 0, filled in as the spike goes. Reference NAS: DS216+II, DSM 7.2.2-728
 - An installed third-party package (dsmagnet, `run-as: package`): `/var/packages/dsmagnet/target/` and its `ui/`
   are owned by `dsmagnet:dsmagnet`. The package user can rewrite its own code, as the review said. Task 4 measures
   whether root can keep a sealed copy.
+
+### Install and ownership (Task 4, 2026-12-01)
+
+- `arch="x86_64"` installs on braswell. The armv8 package builds in CI and has never been installed.
+- Package user `syno-restic` (uid 110444), groups `syno-restic`, `synopkgs`. Every lifecycle script (preinst,
+  postinst, preupgrade, preuninst, postuninst, postupgrade, start-stop-status) runs as that user: none as root.
+- `/var/packages/syno-restic/{target,var,etc,home,share,tmp}` are root-owned symlinks to
+  `/volume1/@app{store,data,conf,home,share,temp}/syno-restic`, whose contents are all `syno-restic:syno-restic`.
+  The package user can rewrite its own binaries (`test -w bin/syno-restic` as `syno-restic`: yes).
+- DSM serves the UI through `/usr/syno/synoman/webman/3rdparty/syno-restic -> /var/packages/syno-restic/target/ui`.
+- Sealing: `chown -R root:root target; chmod -R go-w target` as root keeps the UI working (HTTP 200) and survives
+  `synopkg start`, `stop` and `restart`. **An upgrade undoes it**: after 0.0.1 → 0.0.2 every file is
+  `syno-restic:syno-restic` again (an upgrade is preuninst, postuninst, postinst, postupgrade on a fresh tree).
+- Verdict: root cannot execute anything from `target/`. The root tasks must run a root-owned copy of the engine
+  outside the package tree, installed by a root task the admin approves (with the password confirmation) after
+  every install or upgrade, checking the copy's SHA-256 against the one the release publishes. Residual risk, to
+  state in the README: the interface is package-writable too, so a compromised package process could tamper with
+  the page an admin opens next; that is true of every DSM 7 third-party package with a UI, and the sealed engine
+  at least keeps root from acting without an admin's visit.

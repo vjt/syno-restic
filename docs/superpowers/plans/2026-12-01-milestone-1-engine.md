@@ -31,10 +31,10 @@ this plan settles. Findings 6 and 9 belong to milestone 2 (API, plan saving); 10
    `syno-restic-engine_<version>_<arch>.tar.gz` plus `SHA256SUMS` (one line per tarball and per file inside it);
    the admin verifies, extracts to `bin.new/`, `chown -R root:root`, then renames over `bin/`. No install script
    from the package tree. Milestone 2 automates the same steps in a root task whose command carries the digests.
-3. **`--sha256` is mandatory for every `run`** (review 3): the engine hashes the exact bytes it parses; mismatch =
-   refuse. Editing `config.json` by hand means updating the task's command (DSM UI, or `synowebapi --exec
-   api=SYNO.Core.TaskScheduler.Root method=set` as root over ssh, which needs no password confirmation: measured
-   2026-12-01).
+3. **No config digest in milestone 1** (review 3; vjt 2026-12-01): root writes `config.json` into the root-owned
+   state dir and nothing else can, so a digest pins nothing. The engine refuses a config that is not owned by uid 0
+   or is group/world-writable, as the secrets. The `--sha256` pin moves to milestone 2, where the GUI (package
+   user) proposes the config and the admin approves it in the task's command; to be reconsidered there.
 4. **`config.json` carries `"version": 1`**; any other value is refused (review 7: engine N-1 never guesses at
    config N).
 5. **Sources**: a path under a shared folder (`/volumeN/<share>/…`, share not starting with `@` or `#`) or under
@@ -56,7 +56,7 @@ this plan settles. Findings 6 and 9 belong to milestone 2 (API, plan saving); 10
 - Go stdlib only; module `github.com/vjt/syno-restic`.
 - Tests run in CI (`tools/ci-test.sh`), never on the reference NAS; the dev machine has no Go.
 - Exit codes of `run`: 0 = snapshot saved (also restic's 3, «some files unreadable»), or skipped because another
-  run holds the lock and moved in the last 24 h; 2 = refused before any work (config, hash, paths, secrets,
+  run holds the lock and moved in the last 24 h; 2 = refused before any work (config, paths, secrets,
   sources, encrypted share); 1 = anything else that failed. Task Scheduler mails on non-zero.
 - Every snapshot tagged `plan:<id>`; `forget` always `--host <hostname> --tag plan:<id>`.
 - Always excluded: `@eaDir`, `#recycle`, `#snapshot`, `@tmp`, `/volume*/@app{conf,data,home}/syno-restic`.
@@ -68,8 +68,8 @@ this plan settles. Findings 6 and 9 belong to milestone 2 (API, plan saving); 10
 
 ## Review Focus
 
-1. **`config.json` edited after the task was created** → refused with exit 2 and a message naming the expected and
-   actual digest. Test in Task 3.
+1. **`config.json` writable by someone other than root** → refused with exit 2, restic never called. Test in
+   Task 3.
 2. **Encrypted share locked** (`/volume1/@docs@` exists, `/volume1/docs` not an ecryptfs mount) → exit 2, no
    snapshot. Test in Task 5.
 3. **Drive's daily upload limit hit mid-backup** (rclone stops, restic exits 1) → exit 1, summary records restic's
@@ -129,13 +129,13 @@ files). Tag pushes `v*` attach both to the GitHub release.
     (JSON keys snake_case: `upload_limit_kib`, `prune_max_repack`, `dsm_config`, `check_subset`)
   - `type Retention struct { Daily, Weekly, Monthly, Yearly int; KeepAll bool }` (`keep_all`; a zero count means
     «not kept», `monthly: -1` means unlimited, as restic)
-  - `func Load(path, wantSHA256 string) (*Config, error)` — hash of the bytes read, then parse, then `Validate`
+  - `func Load(path string) (*Config, error)` — `CheckSecret` on the file, then parse, then `Validate`
   - `func (c *Config) Plan(id string) (*Plan, error)`
   - `func CheckSecret(path string) error` — owner uid 0, mode `&0o022 == 0`; uses `var statOwner = …` so tests
     can fake the owner.
   - `var ErrRefused` — every error from this package wraps it (main maps it to exit 2).
 
-- [ ] **Step 1: Failing tests** (table): hash mismatch → error containing both digests; `version: 2` → refused;
+- [ ] **Step 1: Failing tests** (table): config owned by non-root (faked `statOwner`) → refused; `version: 2` → refused;
   plan id not `[a-z0-9-]{1,32}` → refused; source `/volume1/docs/x` ok, `/volume1/@appdata` ok,
   `/volume1/@appdata/x` ok, `/etc`, `/volume1/@syno-restic`, `/volume1/#recycle/x`, `/volume1/docs/../../etc`
   (cleaned before checking) → refused; duplicate plan ids → refused; unknown JSON field → refused
@@ -224,7 +224,7 @@ path (tests pass a temp dir, production `/`); errors wrap `config.ErrRefused`.
 
 **Interfaces:**
 - Consumes: everything above.
-- Produces: `syno-restic run backup|prune|check <plan> --sha256 <hex> [--root /volume1/@syno-restic]` (config at
+- Produces: `syno-restic run backup|prune|check <plan> [--root /volume1/@syno-restic]` (config at
   `<root>/etc/config.json`); `func Backup(ctx, env Env, plan *config.Plan) int` (and `Prune`, `Check`) returning the
   exit code; `type Env struct { Root, Host string; Now func() time.Time; Restic *restic.Restic; Tools dumps.Tools;
   FSRoot string; Mounts func() (io.Reader, error) }`.
@@ -237,8 +237,8 @@ path (tests pass a temp dir, production `/`); errors wrap `config.ErrRefused`.
 - [ ] **Step 1: Failing tests** with a temp root, fake restic and fake tools: happy path → 0, one summary file with
   the snapshot id; Review Focus 3 (fake exit 1 after two status lines) → 1, summary has the error, lock file
   re-acquirable, progress file present; Review Focus 4 (lock held by a helper process, progress 1 h old → 0, 25 h
-  old → 1); Review Focus 5 (exit 3 → 0 and `Forget` called, verified through `FAKE_RESTIC_ARGS`); wrong
-  `--sha256` → 2 and restic never called; secret owned by non-root (faked `statOwner`) → 2; 61 old summaries →
+  old → 1); Review Focus 5 (exit 3 → 0 and `Forget` called, verified through `FAKE_RESTIC_ARGS`); group-writable
+  `config.json` → 2 and restic never called; secret owned by non-root (faked `statOwner`) → 2; 61 old summaries →
   60 left.
 - [ ] **Step 2-4:** FAIL, implement (`Setpriority(PRIO_PROCESS, 0, 19)` in main before dispatch), PASS.
 - [ ] **Step 5:** Commit.
@@ -248,9 +248,8 @@ path (tests pass a temp dir, production `/`); errors wrap `config.ErrRefused`.
 **Files:** Modify `README.md`
 
 - [ ] **Step 1:** Section «Milestone 1: running the engine by hand»: state-dir layout and modes (Decision 1), the
-  install steps of Decision 2 as copy-paste commands, a `config.json` example with every field, `sha256sum
-  etc/config.json`, the Task Scheduler command `/volume1/@syno-restic/bin/syno-restic run backup <plan> --sha256
-  <hex>` (user root, «notify only on abnormal termination»), what each exit code means, and the residual risk of
+  install steps of Decision 2 as copy-paste commands, a `config.json` example with every field (root:root 600), the Task Scheduler
+  command `/volume1/@syno-restic/bin/syno-restic run backup <plan>` (user root, «notify only on abnormal termination»), what each exit code means, and the residual risk of
   the spike section (the package's interface is package-writable).
 - [ ] **Step 2:** A fresh reader can follow it: run the commands on a scratch dir on the reference NAS as root
   (install + `run check`), no edits needed.

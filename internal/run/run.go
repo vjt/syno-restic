@@ -1,10 +1,12 @@
 // Package run is the engine's `run` command: one backup, prune or check of a
-// plan, as DSM Task Scheduler runs it. It holds the plan's lock, writes a log
-// and a run record under the state dir, and maps every outcome to an exit code.
+// plan, as DSM Task Scheduler runs it. It holds the plan's lock, opens the
+// plan's approved bundle, writes a log and a run record under the state dir,
+// and maps every outcome to an exit code.
 //
 // Exit codes: 0 = done (a snapshot saved, also with unreadable files; or the
 // run was skipped because another one is making progress), 2 = refused before
-// any work (an error wrapping config.ErrRefused), 1 = anything else.
+// any work (an error wrapping config.ErrRefused: a bad plan id, a bundle that
+// is not the approved one or not valid, a source missing), 1 = anything else.
 package run
 
 import (
@@ -28,10 +30,15 @@ import (
 
 // Env is everything a run depends on, so tests can fake all of it.
 type Env struct {
-	Root   string // the state dir
-	Host   string // restic host name, for forget
-	Now    func() time.Time
-	Restic *restic.Restic // Log is set per run
+	Root string // the state dir
+	Host string // restic host name, for forget
+	Now  func() time.Time
+	// Open returns the plan's approved bundle and the path of its rclone.conf
+	// (approved.Open in production). Their files are <Root>/etc/<plan>/.
+	Open func(planID string) (*config.Bundle, string, error)
+	// Restic is a template: Repo, Password and RcloneConfig come from the
+	// bundle, Log is set per run.
+	Restic *restic.Restic
 	Tools  dumps.Tools
 	FSRoot string // prefix of the source paths ("/" on the NAS)
 	Mounts func() (io.Reader, error)
@@ -66,13 +73,13 @@ type job struct {
 }
 
 // Backup backs the plan up and applies its retention; it returns the exit code.
-func Backup(ctx context.Context, env Env, plan *config.Plan) int {
-	return execute(ctx, env, plan, "backup", backup)
+func Backup(ctx context.Context, env Env, planID string) int {
+	return execute(ctx, env, planID, "backup", backup)
 }
 
 // Prune prunes the plan's repository.
-func Prune(ctx context.Context, env Env, plan *config.Plan) int {
-	return execute(ctx, env, plan, "prune", func(ctx context.Context, j *job) (*restic.Summary, error) {
+func Prune(ctx context.Context, env Env, planID string) int {
+	return execute(ctx, env, planID, "prune", func(ctx context.Context, j *job) (*restic.Summary, error) {
 		if err := j.restic.Unlock(ctx); err != nil {
 			return nil, err
 		}
@@ -81,8 +88,8 @@ func Prune(ctx context.Context, env Env, plan *config.Plan) int {
 }
 
 // Check verifies the plan's repository.
-func Check(ctx context.Context, env Env, plan *config.Plan) int {
-	return execute(ctx, env, plan, "check", func(ctx context.Context, j *job) (*restic.Summary, error) {
+func Check(ctx context.Context, env Env, planID string) int {
+	return execute(ctx, env, planID, "check", func(ctx context.Context, j *job) (*restic.Summary, error) {
 		if err := j.restic.Unlock(ctx); err != nil {
 			return nil, err
 		}
@@ -138,39 +145,56 @@ func exitCodeOf(err error) int {
 	return 1
 }
 
-func execute(ctx context.Context, env Env, plan *config.Plan, op string,
+// open opens the plan's approved bundle, checks that root's files are root's,
+// and builds restic from the template with the bundle's repository and password.
+func (j *job) open(planID string, log io.Writer) error {
+	b, rcloneConf, err := j.env.Open(planID)
+	if err != nil {
+		return err
+	}
+	for _, secret := range []string{filepath.Join(j.env.Root, "etc", planID, "bundle.json"), rcloneConf} {
+		if err := config.CheckSecret(secret); err != nil {
+			return err
+		}
+	}
+	r := *j.env.Restic
+	r.Repo, r.Password, r.RcloneConfig, r.Log = b.Plan.Repository, b.Password, rcloneConf, log
+	j.plan, j.restic = &b.Plan, &r
+	return nil
+}
+
+func execute(ctx context.Context, env Env, planID, op string,
 	body func(context.Context, *job) (*restic.Summary, error)) int {
 	stderr := env.Stderr
 	if stderr == nil {
 		stderr = os.Stderr
 	}
 	say := func(format string, args ...any) {
-		fmt.Fprintf(stderr, "syno-restic: %s %s: %s\n", plan.ID, op, fmt.Sprintf(format, args...))
+		fmt.Fprintf(stderr, "syno-restic: %s %s: %s\n", planID, op, fmt.Sprintf(format, args...))
 	}
 	fail := func(err error) int {
 		say("%v", err)
 		return exitCodeOf(err)
 	}
 
-	for _, secret := range []string{env.Restic.PasswordFile, env.Restic.RcloneConfig} {
-		if err := config.CheckSecret(secret); err != nil {
-			return fail(err)
-		}
+	// The id comes from the task's command line: no path is built from it before it is valid.
+	if !config.ValidPlanID(planID) {
+		return fail(fmt.Errorf("%w: plan id %q: must match [a-z0-9-]{1,32}", config.ErrRefused, planID))
 	}
 	runDir := filepath.Join(env.Root, "run")
-	logDir := filepath.Join(env.Root, "logs", plan.ID)
-	recDir := filepath.Join(env.Root, "runs", plan.ID)
-	for _, d := range []string{runDir, env.Restic.CacheDir, filepath.Join(env.Root, "tmp"), filepath.Join(env.Root, "dumps", plan.ID), recDir, logDir} {
+	logDir := filepath.Join(env.Root, "logs", planID)
+	recDir := filepath.Join(env.Root, "runs", planID)
+	for _, d := range []string{runDir, env.Restic.CacheDir, filepath.Join(env.Root, "tmp"), filepath.Join(env.Root, "dumps", planID), recDir, logDir} {
 		if err := os.MkdirAll(d, 0o700); err != nil {
 			return fail(err)
 		}
 	}
 
-	lk, err := lock.Acquire(runDir, plan.ID)
+	lk, err := lock.Acquire(runDir, planID)
 	if errors.Is(err, lock.ErrBusy) {
-		// No run record and no log: the run that holds the lock owns them.
+		// No run record and no log, nothing imported: the run that holds the lock owns them.
 		now := env.Now()
-		age, perr := lock.ProgressAge(runDir, plan.ID, now)
+		age, perr := lock.ProgressAge(runDir, planID, now)
 		switch {
 		case perr != nil:
 			return fail(perr)
@@ -197,15 +221,17 @@ func execute(ctx context.Context, env Env, plan *config.Plan, op string,
 	logf := func(format string, args ...any) {
 		fmt.Fprintf(lf, "%s syno-restic: %s\n", env.Now().UTC().Format(time.RFC3339), fmt.Sprintf(format, args...))
 	}
-	r := *env.Restic
-	r.Log = lf
-	j := &job{env: env, plan: plan, restic: &r, lock: lk, logf: logf}
+	j := &job{env: env, lock: lk, logf: logf}
 
-	logf("%s %s start", op, plan.ID)
-	sum, err := body(ctx, j)
+	logf("%s %s start", op, planID)
+	var sum *restic.Summary
+	err = j.open(planID, lf)
+	if err == nil {
+		sum, err = body(ctx, j)
+	}
 
 	rec := Record{
-		Plan: plan.ID, Op: op, Started: started.UTC(), Finished: env.Now().UTC(),
+		Plan: planID, Op: op, Started: started.UTC(), Finished: env.Now().UTC(),
 		ForgetError: j.forgetError, Summary: sum,
 	}
 	code := 0

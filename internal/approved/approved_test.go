@@ -125,14 +125,12 @@ func TestImportsTheApprovedStagedBundle(t *testing.T) {
 	if got := strings.TrimSpace(string(readFile(t, filepath.Join(etc, "docs", "rclone.sha256")))); got != config.Digest(b1(t)) {
 		t.Errorf("rclone.sha256 = %q", got)
 	}
-	for path, want := range map[string]os.FileMode{
-		filepath.Join(etc, "docs"):                  0o700 | os.ModeDir,
-		installed(etc):                              0o600,
-		conf:                                        0o600,
-		filepath.Join(etc, "docs", "rclone.sha256"): 0o600,
-	} {
-		if fi, err := os.Stat(path); err != nil || fi.Mode() != want {
-			t.Errorf("%s: %v, %v; want mode %v", path, fi.Mode(), err, want)
+	if fi, err := os.Stat(filepath.Join(etc, "docs")); err != nil || fi.Mode() != os.ModeDir|0o700 {
+		t.Errorf("plan dir: %v, %v; want mode 0700", fi, err)
+	}
+	for _, p := range []string{installed(etc), conf, filepath.Join(etc, "docs", "rclone.sha256")} {
+		if fi, err := os.Stat(p); err != nil || fi.Mode() != 0o600 {
+			t.Errorf("%s: %v, %v; want mode 0600", p, fi, err)
 		}
 	}
 }

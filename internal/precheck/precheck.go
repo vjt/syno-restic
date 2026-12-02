@@ -1,6 +1,6 @@
-// Package precheck runs the checks that precede a backup: every source exists
-// and is non-empty, and every encrypted shared folder holding a source is
-// mounted. Every error wraps config.ErrRefused.
+// Package precheck runs the checks that precede a backup: every source exists,
+// a source in a shared folder is non-empty, and every encrypted shared folder
+// holding a source is mounted. Every error wraps config.ErrRefused.
 package precheck
 
 import (
@@ -48,7 +48,9 @@ func checkSource(root, p string, ecryptfs map[string]bool) error {
 	if err != nil {
 		return refuse("source %s: %v", p, err)
 	}
-	if fi.IsDir() {
+	// «Empty means not mounted» is about shared folders: an app's data or home dir may well be empty.
+	appDir := len(parts) >= 2 && (parts[1] == "@appconf" || parts[1] == "@appdata" || parts[1] == "@apphome")
+	if fi.IsDir() && !appDir {
 		d, err := os.Open(filepath.Join(root, p))
 		if err != nil {
 			return refuse("source %s: %v", p, err)

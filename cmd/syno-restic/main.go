@@ -1,9 +1,10 @@
 // Command syno-restic is the engine of the syno-restic DSM package: the command that DSM Task Scheduler's root
-// tasks run. Milestone 1: version, run.
+// tasks run (`run`), and the package's CGI (`api`).
 package main
 
 import (
 	"context"
+	"errors"
 	"flag"
 	"fmt"
 	"io"
@@ -16,6 +17,7 @@ import (
 	"time"
 
 	"github.com/vjt/syno-restic/internal/api"
+	"github.com/vjt/syno-restic/internal/approved"
 	"github.com/vjt/syno-restic/internal/config"
 	"github.com/vjt/syno-restic/internal/dsmauth"
 	"github.com/vjt/syno-restic/internal/dumps"
@@ -26,10 +28,7 @@ import (
 // version is set at build time: -ldflags "-X main.version=<VERSION>".
 var version = "dev"
 
-const (
-	defaultRoot = "/volume1/@syno-restic"
-	runUsage    = "usage: syno-restic run <backup|prune|check> <plan> [--root DIR]"
-)
+const runUsage = "usage: syno-restic run <backup|prune|check> <plan> [--root DIR] [--staged DIR] [--sha256 HEX]"
 
 func run(args []string, stdout, stderr io.Writer) int {
 	if len(args) == 1 && args[0] == "version" {
@@ -51,7 +50,10 @@ const (
 	packageTarget = "/var/packages/syno-restic/target"
 )
 
-var appstoreRe = regexp.MustCompile(`^(/volume[0-9]+)/@appstore/syno-restic$`)
+var (
+	appstoreRe = regexp.MustCompile(`^(/volume[0-9]+)/@appstore/syno-restic$`)
+	sha256Re   = regexp.MustCompile(`^[0-9a-f]{64}$`)
+)
 
 // stateDir maps the package's install directory to its state directory on the same volume.
 func stateDir(target string) (string, error) {
@@ -82,7 +84,12 @@ func serveAPI(stdin io.Reader, stdout io.Writer) int {
 	return 0
 }
 
-// runPlan is `run <op> <plan> [--root DIR]`.
+// rootOf is the state dir of the engine binary at bin: the parent of the directory holding it
+// (<state dir>/bin/syno-restic).
+func rootOf(bin string) string { return filepath.Dir(filepath.Dir(bin)) }
+
+// runPlan is `run <op> <plan> [--root DIR] [--staged DIR] [--sha256 HEX]`. The op and the plan id are positional
+// and read before the flags, so a plan id is never taken for a flag value.
 func runPlan(args []string, stderr io.Writer) int {
 	usage := func() int {
 		fmt.Fprintln(stderr, runUsage)
@@ -97,36 +104,51 @@ func runPlan(args []string, stderr io.Writer) int {
 	}
 	fs := flag.NewFlagSet("run", flag.ContinueOnError)
 	fs.SetOutput(stderr)
-	root := fs.String("root", defaultRoot, "state directory")
+	root := fs.String("root", "", "state directory (default: the parent of the directory holding this binary)")
+	staged := fs.String("staged", packageVar+"/plans", "directory of the bundles the package stages")
+	sha := ""
+	fs.Func("sha256", "SHA-256 of the approved bundle (64 lower-case hex digits)", func(v string) error {
+		if !sha256Re.MatchString(v) {
+			return errors.New("want 64 lower-case hex digits")
+		}
+		sha = v
+		return nil
+	})
 	if fs.Parse(args[2:]) != nil || fs.NArg() != 0 {
 		return usage()
 	}
+	if !config.ValidPlanID(planID) {
+		fmt.Fprintf(stderr, "syno-restic: plan id %q: must match [a-z0-9-]{1,32}\n", planID)
+		return 2
+	}
+	if *root == "" {
+		exe, err := os.Executable()
+		if err == nil {
+			exe, err = filepath.EvalSymlinks(exe)
+		}
+		if err != nil {
+			fmt.Fprintf(stderr, "syno-restic: state dir: %v\n", err)
+			return 1
+		}
+		*root = rootOf(exe)
+	}
 
-	cfg, err := config.Load(filepath.Join(*root, "etc", "config.json"))
-	if err != nil {
-		fmt.Fprintf(stderr, "syno-restic: %v\n", err)
-		return 2
-	}
-	plan, err := cfg.Plan(planID)
-	if err != nil {
-		fmt.Fprintf(stderr, "syno-restic: %v\n", err)
-		return 2
-	}
 	host, err := os.Hostname()
 	if err != nil {
 		fmt.Fprintf(stderr, "syno-restic: hostname: %v\n", err)
 		return 1
 	}
+	etc := filepath.Join(*root, "etc")
 	env := runner.Env{
 		Root: *root, Host: host, Now: time.Now, FSRoot: "/", Stderr: stderr,
+		Open: func(id string) (*config.Bundle, string, error) {
+			return approved.Open(etc, *staged, id, sha)
+		},
 		Restic: &restic.Restic{
-			Bin:          filepath.Join(*root, "bin", "restic"),
-			Rclone:       filepath.Join(*root, "bin", "rclone"),
-			Repo:         plan.Repository,
-			PasswordFile: filepath.Join(*root, "etc", plan.ID, "password"),
-			RcloneConfig: filepath.Join(*root, "etc", "rclone.conf"),
-			CacheDir:     filepath.Join(*root, "cache"),
-			TmpDir:       filepath.Join(*root, "tmp"),
+			Bin:      filepath.Join(*root, "bin", "restic"),
+			Rclone:   filepath.Join(*root, "bin", "rclone"),
+			CacheDir: filepath.Join(*root, "cache"),
+			TmpDir:   filepath.Join(*root, "tmp"),
 		},
 		Tools: dumps.Tools{
 			Synoconfbkp: "/usr/syno/bin/synoconfbkp",
@@ -145,11 +167,11 @@ func runPlan(args []string, stderr io.Writer) int {
 	defer stop()
 	switch op {
 	case "backup":
-		return runner.Backup(ctx, env, plan)
+		return runner.Backup(ctx, env, planID)
 	case "prune":
-		return runner.Prune(ctx, env, plan)
+		return runner.Prune(ctx, env, planID)
 	}
-	return runner.Check(ctx, env, plan)
+	return runner.Check(ctx, env, planID)
 }
 
 // lowerPriority sets nice 19 on the calling OS thread, which Linux applies per thread: children inherit

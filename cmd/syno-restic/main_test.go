@@ -39,6 +39,7 @@ func TestRunUsage(t *testing.T) {
 		{"run", "backup", "p1", "--sha256", strings.Repeat("A", 64)},
 		{"run", "backup", "p1", "--sha256", strings.Repeat("a", 63)},
 		{"run", "backup", "p1", "--sha256", strings.Repeat("a", 65)},
+		{"run", "backup", "p1", "--sha256", ""},
 	} {
 		var out, errb bytes.Buffer
 		if rc := run(args, &out, &errb); rc != 2 || !strings.Contains(errb.String(), "usage: syno-restic run") {

@@ -1,4 +1,5 @@
-// Package config loads, validates and refuses the engine's config.json.
+// Package config parses, validates and refuses the plan bundles the engine
+// runs, and checks that root's copies are root's.
 //
 // Every error this package returns wraps ErrRefused: the caller maps it to
 // exit code 2 (refused before any work).
@@ -21,12 +22,6 @@ import (
 
 // ErrRefused is wrapped by every error returned from this package.
 var ErrRefused = errors.New("refused")
-
-// Config is the parsed config.json.
-type Config struct {
-	Version int    `json:"version"`
-	Plans   []Plan `json:"plans"`
-}
 
 // Plan describes one backup plan.
 type Plan struct {
@@ -125,54 +120,6 @@ func CheckSecret(path string) error {
 	}
 	if fi.Mode().Perm()&0o022 != 0 {
 		return refuse("%s: mode %04o is group or world writable", path, fi.Mode().Perm())
-	}
-	return nil
-}
-
-// Load checks the file's ownership and mode, parses it strictly and validates it.
-func Load(path string) (*Config, error) {
-	if err := CheckSecret(path); err != nil {
-		return nil, err
-	}
-	data, err := os.ReadFile(path)
-	if err != nil {
-		return nil, refuse("%s: %v", path, err)
-	}
-	var c Config
-	if err := decodeStrict(data, &c, path); err != nil {
-		return nil, err
-	}
-	if err := c.Validate(); err != nil {
-		return nil, err
-	}
-	return &c, nil
-}
-
-// Plan returns the plan with the given id.
-func (c *Config) Plan(id string) (*Plan, error) {
-	for i := range c.Plans {
-		if c.Plans[i].ID == id {
-			return &c.Plans[i], nil
-		}
-	}
-	return nil, refuse("plan %q: not in the config", id)
-}
-
-// Validate refuses a config the engine must not act on.
-func (c *Config) Validate() error {
-	if c.Version != 1 {
-		return refuse("version %d: only version 1 is supported", c.Version)
-	}
-	seen := map[string]bool{}
-	for i := range c.Plans {
-		p := &c.Plans[i]
-		if err := p.validate(); err != nil {
-			return err
-		}
-		if seen[p.ID] {
-			return refuse("plan %q: duplicate plan id", p.ID)
-		}
-		seen[p.ID] = true
 	}
 	return nil
 }

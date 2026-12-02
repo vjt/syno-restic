@@ -20,9 +20,9 @@ import (
 
 // Restic is a configured restic invocation: binary, repository and secrets.
 type Restic struct {
-	Bin, Rclone, Repo, PasswordFile, RcloneConfig, CacheDir string
-	// Password, if set, is passed as RESTIC_PASSWORD and PasswordFile is not used:
-	// the environment is not visible to other users, the arguments are.
+	Bin, Rclone, Repo, RcloneConfig, CacheDir string
+	// Password is passed as RESTIC_PASSWORD: the environment is not visible to
+	// other users, the arguments are.
 	Password string
 	// TmpDir, if set, is TMPDIR for restic and rclone, so their temp files stay in the state dir.
 	TmpDir string
@@ -75,11 +75,7 @@ func (r *Restic) log() io.Writer {
 }
 
 func (r *Restic) command(ctx context.Context, args ...string) *exec.Cmd {
-	full := []string{"-r", r.Repo}
-	if r.Password == "" {
-		full = append(full, "--password-file", r.PasswordFile)
-	}
-	full = append(full,
+	full := []string{"-r", r.Repo,
 		"--cache-dir", r.CacheDir,
 		"-o", "rclone.program=" + r.Rclone,
 		"--pack-size", packSizeMiB, // as the shell version: fewer, larger files on Google Drive
@@ -88,10 +84,8 @@ func (r *Restic) command(ctx context.Context, args ...string) *exec.Cmd {
 	cmd.Env = append(os.Environ(),
 		"RCLONE_CONFIG="+r.RcloneConfig,
 		"RCLONE_DRIVE_STOP_ON_UPLOAD_LIMIT=true",
+		"RESTIC_PASSWORD="+r.Password,
 	)
-	if r.Password != "" {
-		cmd.Env = append(cmd.Env, "RESTIC_PASSWORD="+r.Password)
-	}
 	if r.TmpDir != "" {
 		cmd.Env = append(cmd.Env, "TMPDIR="+r.TmpDir)
 	}

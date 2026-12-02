@@ -63,7 +63,7 @@ func stageDSMConfig(ctx context.Context, dir string, t Tools) error {
 		return fmt.Errorf("dumps: %w", err)
 	}
 	var stderr bytes.Buffer
-	cmd := exec.CommandContext(ctx, t.Synoconfbkp, "export", "--filepath", tmp)
+	cmd := exec.CommandContext(ctx, t.Synoconfbkp, "export", "--filepath="+tmp)
 	cmd.Stderr = &stderr
 	if err := cmd.Run(); err != nil {
 		os.Remove(tmp)

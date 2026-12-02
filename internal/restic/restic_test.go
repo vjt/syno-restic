@@ -142,12 +142,16 @@ func TestBackupNoLimitWhenZero(t *testing.T) {
 	}
 }
 
-const unreadableScript = `{"message_type":"error","error":{"message":"permission denied"},"during":"archival","item":"/volume1/docs/secret"}
-{"message_type":"summary","files_new":1,"snapshot_id":"def456"}
+const summaryOnly = `{"message_type":"summary","files_new":1,"snapshot_id":"def456"}
 `
 
+// restic writes error and exit_error lines to stderr, not stdout.
+const unreadableStderr = `{"message_type":"error","error":{"message":"permission denied"},"during":"archival","item":"/volume1/docs/secret"}
+plain stderr line
+{"message_type":"exit_error","code":3,"message":"Warning: at least one source file could not be read"}`
+
 func TestBackupExit3IsSavedSnapshot(t *testing.T) {
-	r, _, _ := fake(t, unreadableScript, "3", "")
+	r, _, log := fake(t, summaryOnly, "3", unreadableStderr)
 	sum, err := r.Backup(context.Background(), plan(), nil, nil)
 	if err != nil {
 		t.Fatalf("exit 3 with a summary must not be an error: %v", err)
@@ -158,15 +162,20 @@ func TestBackupExit3IsSavedSnapshot(t *testing.T) {
 	if len(sum.Errors) != 1 || sum.Errors[0] != "/volume1/docs/secret: permission denied" {
 		t.Errorf("errors = %q", sum.Errors)
 	}
+	if !strings.Contains(log.String(), "plain stderr line") || strings.Contains(log.String(), "permission denied") {
+		t.Errorf("log = %q: want only the non-JSON stderr line", log.String())
+	}
 }
 
 func TestBackupExit1IsError(t *testing.T) {
-	r, _, _ := fake(t, `{"message_type":"error","error":{"message":"boom"},"item":"x"}`+"\n", "1", "")
+	stderr := `{"message_type":"error","error":{"message":"boom"},"item":"x"}
+{"message_type":"exit_error","code":1,"message":"repository is locked"}`
+	r, _, _ := fake(t, "", "1", stderr)
 	sum, err := r.Backup(context.Background(), plan(), nil, nil)
-	if err == nil || !strings.Contains(err.Error(), "exit code 1") {
-		t.Fatalf("err = %v, want one naming exit code 1", err)
+	if err == nil || !strings.Contains(err.Error(), "exit code 1") || !strings.Contains(err.Error(), "repository is locked") {
+		t.Fatalf("err = %v, want one naming exit code 1 and the exit_error message", err)
 	}
-	if sum == nil || sum.ExitCode != 1 || sum.SnapshotID != "" || len(sum.Errors) != 1 {
+	if sum == nil || sum.ExitCode != 1 || sum.SnapshotID != "" || len(sum.Errors) != 1 || sum.Errors[0] != "x: boom" {
 		t.Errorf("partial summary = %+v", sum)
 	}
 }
@@ -182,8 +191,12 @@ func TestBackupContextCancelled(t *testing.T) {
 	r, _, _ := fake(t, okScript, "0", "")
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()
-	if _, err := r.Backup(ctx, plan(), nil, nil); err == nil {
+	sum, err := r.Backup(ctx, plan(), nil, nil)
+	if err == nil {
 		t.Fatal("cancelled context must fail the backup")
+	}
+	if sum == nil || sum.ExitCode != -1 {
+		t.Errorf("summary = %+v, want non-nil with ExitCode -1", sum)
 	}
 }
 
@@ -281,6 +294,30 @@ func TestCheckFailure(t *testing.T) {
 	r, _, _ := fake(t, "", "1", "")
 	err := r.Check(context.Background(), "")
 	if err == nil || !strings.Contains(err.Error(), "check") || !strings.Contains(err.Error(), "exit code 1") {
+		t.Fatalf("err = %v", err)
+	}
+}
+
+func TestUnlockPlain(t *testing.T) {
+	r, argsFile, _ := fake(t, "", "0", "")
+	if err := r.Unlock(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	args := argv(t, argsFile)
+	if !hasSeq(args, "-r", "rclone:gd:repo") || args[len(args)-1] != "unlock" {
+		t.Errorf("argv = %q, want global flags then plain unlock", args)
+	}
+	for _, a := range args {
+		if a == "--remove-all" {
+			t.Fatal("unlock must not remove live locks")
+		}
+	}
+}
+
+func TestUnlockFailure(t *testing.T) {
+	r, _, _ := fake(t, "", "1", "")
+	err := r.Unlock(context.Background())
+	if err == nil || !strings.Contains(err.Error(), "unlock") || !strings.Contains(err.Error(), "exit code 1") {
 		t.Fatalf("err = %v", err)
 	}
 }

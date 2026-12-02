@@ -101,6 +101,7 @@ func pruneArgs(plan *config.Plan) []string {
 // message carries the fields of restic's JSON lines this package reads.
 type message struct {
 	MessageType string `json:"message_type"`
+	Message     string `json:"message"` // exit_error
 	Error       struct {
 		Message string `json:"message"`
 	} `json:"error"`
@@ -108,10 +109,19 @@ type message struct {
 	Summary
 }
 
+func newScanner(r io.Reader) *bufio.Scanner {
+	sc := bufio.NewScanner(r)
+	sc.Buffer(make([]byte, 64*1024), 16*1024*1024)
+	return sc
+}
+
 // Backup runs `restic backup --json` for the plan's sources plus extra, calling
 // onStatus (if not nil) on every status line. Exit 0 or 3 with a summary
 // returns it with a nil error; any other outcome returns the partial summary
-// and an error naming the exit code.
+// (never nil) and an error naming the exit code.
+//
+// restic writes status and summary lines to stdout, and error and exit_error
+// lines to stderr.
 func (r *Restic) Backup(ctx context.Context, plan *config.Plan, extra []string, onStatus func()) (*Summary, error) {
 	args := []string{"backup", "--json", "--tag", "plan:" + plan.ID, "--exclude-caches"}
 	for _, e := range fixedExcludes {
@@ -124,21 +134,55 @@ func (r *Restic) Backup(ctx context.Context, plan *config.Plan, extra []string, 
 	args = append(args, plan.Sources...)
 	args = append(args, extra...)
 
+	sum := &Summary{ExitCode: -1}
 	log := &syncWriter{w: r.log()}
 	cmd := r.command(ctx, args...)
-	cmd.Stderr = log
 	out, err := cmd.StdoutPipe()
 	if err != nil {
-		return nil, fmt.Errorf("restic backup: %w", err)
+		return sum, fmt.Errorf("restic backup: %w", err)
+	}
+	errPipe, err := cmd.StderrPipe()
+	if err != nil {
+		return sum, fmt.Errorf("restic backup: %w", err)
 	}
 	if err := cmd.Start(); err != nil {
-		return nil, fmt.Errorf("restic backup: %w", err)
+		return sum, fmt.Errorf("restic backup: %w", err)
 	}
 
-	sum := &Summary{}
+	var (
+		wg       sync.WaitGroup
+		errLines []string
+		exitMsg  string
+	)
+	wg.Add(1)
+	go func() { // stderr: owns errLines and exitMsg until wg.Wait
+		defer wg.Done()
+		sc := newScanner(errPipe)
+		for sc.Scan() {
+			line := sc.Bytes()
+			var m message
+			if json.Unmarshal(line, &m) != nil || m.MessageType == "" {
+				fmt.Fprintf(log, "%s\n", line)
+				continue
+			}
+			switch m.MessageType {
+			case "error":
+				if m.Item != "" {
+					errLines = append(errLines, m.Item+": "+m.Error.Message)
+				} else {
+					errLines = append(errLines, m.Error.Message)
+				}
+			case "exit_error":
+				exitMsg = m.Message
+			default:
+				fmt.Fprintf(log, "%s\n", line)
+			}
+		}
+		io.Copy(io.Discard, errPipe)
+	}()
+
 	gotSummary := false
-	sc := bufio.NewScanner(out)
-	sc.Buffer(make([]byte, 64*1024), 16*1024*1024)
+	sc := newScanner(out)
 	for sc.Scan() {
 		line := sc.Bytes()
 		var m message
@@ -151,22 +195,16 @@ func (r *Restic) Backup(ctx context.Context, plan *config.Plan, extra []string, 
 			if onStatus != nil {
 				onStatus()
 			}
-		case "error":
-			if m.Item != "" {
-				sum.Errors = append(sum.Errors, m.Item+": "+m.Error.Message)
-			} else {
-				sum.Errors = append(sum.Errors, m.Error.Message)
-			}
 		case "summary":
-			errs := sum.Errors
 			*sum = m.Summary
-			sum.Errors = errs
 			gotSummary = true
 		}
 	}
 	io.Copy(io.Discard, out) // a line over the buffer must not wedge restic on a full pipe
+	wg.Wait()
 	waitErr := cmd.Wait()
 
+	sum.Errors = errLines
 	sum.ExitCode = exitCode(waitErr)
 	if (sum.ExitCode == 0 || sum.ExitCode == 3) && gotSummary {
 		return sum, nil
@@ -175,6 +213,8 @@ func (r *Restic) Backup(ctx context.Context, plan *config.Plan, extra []string, 
 	switch {
 	case ctx.Err() != nil:
 		cause = ": " + ctx.Err().Error()
+	case exitMsg != "":
+		cause = ": " + exitMsg
 	case sum.ExitCode == 0 || sum.ExitCode == 3:
 		cause = ": no summary"
 	}
@@ -245,4 +285,9 @@ func (r *Restic) Check(ctx context.Context, subset string) error {
 		args = append(args, "--read-data-subset", subset)
 	}
 	return r.run(ctx, "check", args...)
+}
+
+// Unlock removes stale locks (not `--remove-all`: a live run's lock stays).
+func (r *Restic) Unlock(ctx context.Context) error {
+	return r.run(ctx, "unlock")
 }

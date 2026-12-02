@@ -1,10 +1,11 @@
 #!/bin/sh
 # Test double for restic. FAKE_RESTIC_ARGS: file receiving argv (one per line);
 # its ".env" sibling receives the environment. FAKE_RESTIC_SCRIPT: file whose
-# content is printed on stdout. FAKE_RESTIC_STDERR: text printed on stderr.
+# content is printed on stdout. FAKE_RESTIC_STDERR: text printed on stderr
+# (may span lines).
 # FAKE_RESTIC_EXIT: exit status (default 0).
 printf '%s\n' "$@" > "$FAKE_RESTIC_ARGS"
 env > "$FAKE_RESTIC_ARGS.env"
 [ -n "$FAKE_RESTIC_SCRIPT" ] && cat "$FAKE_RESTIC_SCRIPT"
-[ -n "$FAKE_RESTIC_STDERR" ] && echo "$FAKE_RESTIC_STDERR" >&2
+[ -n "$FAKE_RESTIC_STDERR" ] && printf "%s\n" "$FAKE_RESTIC_STDERR" >&2
 exit "${FAKE_RESTIC_EXIT:-0}"

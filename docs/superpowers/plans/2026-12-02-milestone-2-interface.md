@@ -265,7 +265,12 @@ As `get` returns it: the same plus `"version":4`, `"repeat_hour_store_config":[1
     ignored), `HTTP_X_SYNO_TOKEN` non-empty, `Gate.Admin()`; only then the method name from `QUERY_STRING`
     (`^[a-z]+(\.[a-z]+)*$`, else 103), `CONTENT_LENGTH` at most 1 MiB and a JSON object (else 101), the handler.
     Output: `Status: 200 OK`, `Content-Type: application/json`, `Cache-Control: no-store`, blank line, envelope.
-  - Method `status` (contract above): `engine` = SHA-256 of each file in `<StateDir>/bin`, `""` when unreadable.
+  - Method `status` (contract above): `engine` = the digests recorded in `<StateDir>/bin/SHA256SUMS` (written
+    and verified by the root install script, Task 12), read at most 4 KiB, one `^[0-9a-f]{64}  (syno-restic|restic|rclone)$`
+    line per binary; `""` for a name with no valid line, and all `""` when the file is missing, unreadable or
+    larger. **No hashing at page load** (owner, 2026-12-02: hashing ~90 MB of binaries on every load is
+    excessive): the manifest sits in the same root-owned 755 directory as the binaries, so whoever could change
+    a binary could change the manifest too — reading it costs no trust.
   - `syno-restic api`: `Server{Gate: dsmauth.New(), Var: "/var/packages/syno-restic/var", Bin: <dir of the
     running binary>, StateDir: stateDir(readlink of /var/packages/syno-restic/target), PackagesDir:
     "/var/packages", Timeout: 60 s}`; `stateDir("/volume2/@appstore/syno-restic") == "/volume2/@syno-restic"`.
@@ -277,8 +282,11 @@ As `get` returns it: the same plus `"version":4`, `"repeat_hour_store_config":[1
   `api` (a gate that counts calls): `GET` → 105 and the gate not called; `POST` with `text/plain` → 105, gate not
   called; no `HTTP_X_SYNO_TOKEN` → 105, gate not called; gate denies → 105 and no handler runs; admin +
   `method=nope` → 103; `method=../x` → 103; body `[1]` → 101; `CONTENT_LENGTH` 2097152 → 101 and zero bytes read
-  from the body; `status` → `success`, `user` from the gate, a digest for a file placed in `<StateDir>/bin/restic`
-  and `""` for the missing two; a handler returning `&Error{409, "exists", ""}` → that envelope; a handler that
+  from the body; `status` → `success`, `user` from the gate; with `<StateDir>/bin/SHA256SUMS` holding a valid
+  `restic` line, that hex for `restic` and `""` for the missing two; a malformed line (63 hex, upper case, one
+  space, a path in the name) → `""`; no `SHA256SUMS` → all three `""`; a `SHA256SUMS` over 4 KiB → all three
+  `""`; the engine binaries are never opened (a `restic` file whose bytes do not match the manifest's hex still
+  reports the manifest's hex); a handler returning `&Error{409, "exists", ""}` → that envelope; a handler that
   panics → 500 and a well-formed response; output begins with the three headers and a blank line.
   `main`: `stateDir` for `/volume2/@appstore/syno-restic`, and an error for `/opt/x`.
 - [ ] **Step 2-4:** FAIL in CI, implement, PASS. `check-spk.sh` also wants `ui/api.cgi` in `package.tgz`.
@@ -721,11 +729,13 @@ Manual, by the controller. Nothing here writes to the state dir or starts a back
     chown -R root:root "$root/bin.new"
     chmod 755 "$root/bin.new" "$root/bin.new"/*
     cd "$root/bin.new"
-    sha256sum -c - <<'EOF' || { cd /; rm -rf "$root/bin.new"; exit 1; }
+    cat > SHA256SUMS <<'EOF'
     <sha256>  syno-restic
     <sha256>  restic
     <sha256>  rclone
     EOF
+    chmod 644 SHA256SUMS
+    sha256sum -c SHA256SUMS || { cd /; rm -rf "$root/bin.new"; exit 1; }
     cd "$root"
     rm -rf bin.old
     if [ -d bin ]; then mv bin bin.old; fi
@@ -938,7 +948,8 @@ session, reinstall milestone 1's engine from its tarball before leaving.
 - [ ] **Step 4:** As the package user (`su -s /bin/sh syno-restic -c …`), keep a copy of
   `/var/packages/syno-restic/target/bin/restic` and append a byte to it; approve → failure reported,
   `<state dir>/bin` unchanged, no `bin.new`, no one-off task left in `list`. Put the copy back the same way.
-- [ ] **Step 5:** Approve: `sha256sum <state dir>/bin/*` equals `engine.json`; files root-owned 755, state dir 711,
+- [ ] **Step 5:** Approve: `cd <state dir>/bin && sha256sum -c SHA256SUMS` passes and `SHA256SUMS` equals
+  `engine.json`'s digests; binaries root-owned 755, `SHA256SUMS` root-owned 644, state dir 711,
   `etc/` still 700; no banner; no one-off task left.
 - [ ] **Step 6:** Add an SFTP destination with a key made by the app, towards an account on a machine the
   controller controls; append the public line there; Test passes; `var/remotes/*.conf` is 600, package user.

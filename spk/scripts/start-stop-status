@@ -1,6 +1,5 @@
 #!/bin/sh
-# No daemon (startable="no"). Spike: record the user DSM runs this as.
-echo "$(date '+%F %T') start-stop-status $1 $(id)" >> /var/packages/syno-restic/var/lifecycle.log 2>/dev/null || true
+# No daemon (startable="no").
 case "$1" in
   start|stop|status|log) exit 0 ;;
   *) exit 1 ;;

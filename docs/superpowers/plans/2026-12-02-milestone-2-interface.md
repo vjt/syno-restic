@@ -125,7 +125,7 @@ which overrides the rest); review `docs/superpowers/reviews/2026-12-01-milestone
 - Implementers never ssh to the NAS. Tasks 9, 18 and 19 are the controller's, over `ssh root@<nas>` and in a
   browser session of a temporary admin.
 - Root never executes or writes anything under a directory the package user can write.
-- The CGI does nothing before the gate passes: no file read or written, no body read, no subprocess but
+- The CGI does nothing before the gate passes: no file read or written, no body parsed (a refused request's body is discarded unread up to 1 MiB, Task 9 ruling T9-C1), no subprocess but
   `authenticate.cgi`. Every refusal there is `{"success":false,"error":{"code":105}}`.
 - Secrets (repository password, `client_secret`, `token`, `pass`, `key_pem`) never appear in an API reply other
   than `kit`, in an error's `detail`, in a log line, or in a process's arguments. One exception:

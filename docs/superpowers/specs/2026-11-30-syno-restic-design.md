@@ -377,7 +377,7 @@ uninstall.
   preflight (Decision 8 of milestone 2's plan). Switching it off would expose every DSM API of a NAS in use to
   forged requests for the length of the test, to learn how DSM behaves, not the package: what `authenticate.cgi`
   accepts with the option off stays unmeasured.
-- **The package user's files**: DSM creates `var/` (`/volume1/@appdata/syno-restic`) 0755; the CGI's `remotes/` is
+- **The package user's files**: DSM creates `var/` (`/volume1/@appdata/syno-restic`) 0755 (since then the package scripts chmod it 0700 on install, upgrade and start: b040bc7, to re-measure in Task 18); the CGI's `remotes/` is
   0700 and `remotes/<name>.conf` 0600, both the package user's uid. `destinations.list` returns `host`, `port`,
   `user`, never `key_pem`. `packages.list` listed 19 packages, 57 directories, every one a directory to root; the
   packages left out are DSM's own (their links point under `/usr/local/packages` and `/usr/syno/etc`) and ours.

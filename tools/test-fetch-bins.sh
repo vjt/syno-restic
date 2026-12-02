@@ -18,6 +18,6 @@ if SUMS=$work/dup.sums tools/fetch-bins.sh amd64 "$work/out2"; then
   exit 1
 fi
 
-SUMS=tools/bins.sha256 tools/fetch-bins.sh amd64 "$work/out3"
+SUMS=$PWD/tools/bins.sha256 tools/fetch-bins.sh amd64 "$work/out3"
 test -x "$work/out3/restic" && test -x "$work/out3/rclone"
 echo "ok: fetch-bins.sh fails closed"

@@ -17,12 +17,17 @@ const NOT_ADMIN_SESSION = 105;
 /** `token()` gives DSM's current SynoToken; `renew()` reads it again (dsm.start). */
 export function createApi({ fetch, token, renew }) {
   async function post(method, params) {
-    const res = await fetch(`api.cgi?method=${encodeURIComponent(method)}`, {
-      method: "POST",
-      credentials: "same-origin",
-      headers: { "Content-Type": "application/json", "X-SYNO-TOKEN": token() },
-      body: JSON.stringify(params),
-    });
+    let res;
+    try {
+      res = await fetch(`api.cgi?method=${encodeURIComponent(method)}`, {
+        method: "POST",
+        credentials: "same-origin",
+        headers: { "Content-Type": "application/json", "X-SYNO-TOKEN": token() },
+        body: JSON.stringify(params),
+      });
+    } catch (err) {
+      throw new ApiError(0, "", err.message);
+    }
     const reply = res.ok ? await res.json().catch(() => null) : null;
     if (!reply) throw new ApiError(0, "", `HTTP ${res.status}`);
     if (reply.success === true) return reply.data ?? {};

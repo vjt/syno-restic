@@ -1,8 +1,10 @@
 # DSM calls the page makes
 
 Measured on DSM 7.2.2 (milestone 0's spike, milestone 2's Task 9). Field names and shapes only: the fixtures in
-`test/fixtures/dsm/` are the replies, with names replaced. «Admin session» = a local administrator logged in to DSM
-in the same browser; the page sends DSM's own cookies (`credentials: "same-origin"`), never a login of its own.
+`test/fixtures/dsm/` are the replies, with names replaced, except `tasks-list.json` and `task-get.json`: those are
+built from the shapes below, not recorded (task 1's `action` is invented). «Admin session» = a local administrator
+logged in to DSM in the same browser; the page sends DSM's own cookies (`credentials: "same-origin"`), never a login
+of its own.
 
 ## Conventions
 

@@ -1,9 +1,9 @@
 // DSM's own Web API, called from the page in the administrator's DSM session. Shapes: docs/dsm-api.md.
 
-/** A DSM error; `code` is DSM's error code, 0 when no DSM reply arrived. */
+/** A DSM error; `code` is DSM's error code, 0 when no usable DSM reply arrived. */
 export class DsmError extends Error {
-  constructor(code) {
-    super(`DSM error ${code}`);
+  constructor(code, message = `DSM error ${code}`) {
+    super(message);
     this.name = "DsmError";
     this.code = code;
   }
@@ -15,8 +15,9 @@ const SESSION_CODES = new Set([105, 106, 107, 119]);
 const TASKS = "SYNO.Core.TaskScheduler";
 const ROOT_TASKS = "SYNO.Core.TaskScheduler.Root";
 const FILES = "SYNO.FileStation.List";
-// list v3 shows a script task's action as this prefix and the whole script, newlines turned into spaces.
-const RUN = "Run: ";
+// list v3 shows a script task's action as a label («Run: » in English) and the whole script, newlines turned
+// into spaces. The label may be in the admin's language: cut by its shape, up to a colon before any slash.
+const ACTION_LABEL = /^[^/:：]*[:：]\s*/;
 
 async function readJson(res) {
   if (!res.ok) return null;
@@ -42,9 +43,17 @@ function taskParams({ name, enable, schedule, script, notify }, confirmToken) {
 export function createDsm({ fetch }) {
   let synoToken = "";
 
+  async function send(url, init) {
+    try {
+      return await fetch(url, init);
+    } catch (err) {
+      throw new DsmError(0, `DSM unreachable: ${err.message}`);
+    }
+  }
+
   /** Reads the session's SynoToken from login.cgi; DsmError 119 when there is no session. */
   async function start() {
-    const res = await fetch("/webman/login.cgi", { credentials: "same-origin", cache: "no-store" });
+    const res = await send("/webman/login.cgi", { credentials: "same-origin", cache: "no-store" });
     const reply = await readJson(res);
     synoToken = typeof reply?.SynoToken === "string" ? reply.SynoToken : "";
     if (!synoToken) throw new DsmError(119);
@@ -55,7 +64,7 @@ export function createDsm({ fetch }) {
     for (const [key, value] of Object.entries(params)) form.set(key, JSON.stringify(value));
     const headers = { "Content-Type": "application/x-www-form-urlencoded" };
     if (synoToken) headers["X-SYNO-TOKEN"] = synoToken;
-    const res = await fetch("/webapi/entry.cgi", {
+    const res = await send("/webapi/entry.cgi", {
       method: "POST",
       credentials: "same-origin",
       headers,
@@ -89,15 +98,17 @@ export function createDsm({ fetch }) {
 
     /** Root script tasks; `script` is read from list's action, fine for the one-line commands of plans. */
     async planTasks() {
-      const { tasks = [] } = await call(TASKS, "list", 3);
+      const { tasks = [], total } = await call(TASKS, "list", 3);
+      // A partial list would hide a plan's task, and saving the plan would then add another.
+      if (total > tasks.length) throw new DsmError(0, `Task Scheduler listed ${tasks.length} of ${total} tasks`);
       return tasks
-        .filter((t) => t.owner === "root" && t.type === "script" && String(t.action).startsWith(RUN))
+        .filter((t) => t.owner === "root" && t.real_owner === "root" && t.type === "script")
         .map((t) => ({
           id: t.id,
           name: t.name,
           enable: t.enable,
           nextRun: t.next_trigger_time,
-          script: t.action.slice(RUN.length),
+          script: t.action.replace(ACTION_LABEL, ""),
         }));
     },
 

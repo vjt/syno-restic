@@ -36,7 +36,7 @@ $ROOT/                       root:root  700
 ```
 
 The engine refuses to run (exit 2) when `config.json`, `rclone.conf` or a password file is not owned by root or is
-group- or world-writable. Root writes nowhere outside `$ROOT`.
+group- or world-writable. The engine, restic and rclone write nowhere outside `$ROOT`.
 
 ### Install or upgrade the engine
 
@@ -115,7 +115,8 @@ RCLONE_CONFIG="$ROOT/etc/rclone.conf" RCLONE_DRIVE_STOP_ON_UPLOAD_LIMIT=true TMP
 
 ### `config.json`
 
-`etc/config.json`, root:root 600. Unknown keys are refused, so a typo cannot silently turn a rule off.
+`etc/config.json`, root:root 600 (`chown root:root "$ROOT/etc/config.json" && chmod 600 "$ROOT/etc/config.json"`
+after writing it). Unknown keys are refused, so a typo cannot silently turn a rule off.
 
 ```json
 {
@@ -124,7 +125,7 @@ RCLONE_CONFIG="$ROOT/etc/rclone.conf" RCLONE_DRIVE_STOP_ON_UPLOAD_LIMIT=true TMP
     {
       "id": "documents",
       "repository": "rclone:gdrive:backup",
-      "sources": ["/volume1/documents", "/volume1/@appdata/ContainerManager"],
+      "sources": ["/volume1/documents", "/volume1/@appdata/notes"],
       "excludes": ["*.tmp", "/volume1/documents/scratch"],
       "retention": {"daily": 7, "weekly": 4, "monthly": 12, "yearly": 3, "keep_all": false},
       "upload_limit_kib": 0,
@@ -144,14 +145,17 @@ RCLONE_CONFIG="$ROOT/etc/rclone.conf" RCLONE_DRIVE_STOP_ON_UPLOAD_LIMIT=true TMP
 - `sources`: what to back up. Each is a path under a shared folder (`/volumeN/<share>/...`) or under
   `/volumeN/@appconf`, `@appdata` or `@apphome`. Anything else is refused, and so is a package's `syno-restic` dir.
   The run fails, creating no snapshot, if a source is missing or empty (a locked encrypted share looks empty).
+  Container Manager's data dir (`@appdata/ContainerManager`) holds image layers and is usually better left out.
 - `excludes`: extra restic `--exclude` patterns. Always excluded, whatever you write: `@eaDir`, `#recycle`,
-  `#snapshot`, `@tmp`, and the package's own data dirs.
+  `#snapshot`, `@tmp`, the package's own data dirs, and any directory holding a `CACHEDIR.TAG`
+  (`--exclude-caches`).
 - `retention`: how many `daily`, `weekly`, `monthly`, `yearly` snapshots `forget` keeps (0 = not kept, -1 =
-  unlimited); `keep_all: true` keeps everything and must then be the only setting. Only snapshots of this host
+  unlimited); `keep_all: true` keeps everything and must then be the only setting. Without `keep_all`, at least one
+  count must be non-zero, or the config is refused. Only snapshots of this host
   tagged with this plan are ever forgotten.
 - `upload_limit_kib`: upload cap in KiB/s for backup and prune, 0 for none.
 - `prune_max_repack`: restic's `--max-repack-size` for the prune that follows `forget` and for `run prune` (empty
-  for no cap).
+  for no cap; digits with an optional `k`, `M`, `G` or `T`, otherwise refused).
 - `dsm_config`: also back up DSM's configuration export and the list of installed packages (staged in
   `dumps/<id>/`).
 - `postgres`: also back up a dump of the system PostgreSQL (`pg_dumpall`).
@@ -170,6 +174,8 @@ In DSM: Control Panel, Task Scheduler, Create, Scheduled Task, User-defined scri
   /volume1/@syno-restic/bin/syno-restic run backup documents
   ```
 
+- A `check` or `prune` that finds the plan busy (a backup is running) is skipped with exit 0 and no mail, so
+  schedule them well away from the backup.
 - Task Settings: tick **Send run details by email** and **Send run details only when the script terminates
   abnormally**. A non-zero exit then mails you; a quiet run costs nothing.
 
@@ -192,9 +198,10 @@ refused before the lock, or skipped behind another run, leaves only its line on 
 
 DSM gives the package user ownership of the package's files, and an upgrade undoes any `chown` of them. Root
 therefore never runs anything from the package: the engine above is a root-owned copy outside it, and the tasks
-call that copy. What stays package-writable is the interface's files under the package directory: until milestone
-2 automates the engine install, a compromised package process could tamper with the page an admin opens next. That
-is true of every DSM 7 third-party package with a web interface. Nothing root runs depends on those files.
+call that copy. What stays package-writable is the interface's files under the package directory: a compromised package process
+could tamper with the page an admin opens next. That is true of every DSM 7 third-party package with a web
+interface. Nothing root runs depends on those files; milestone 2 adds an engine install the admin approves and
+that is checked against a digest.
 
 ## Development
 

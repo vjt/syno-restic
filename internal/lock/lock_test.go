@@ -200,7 +200,7 @@ func TestTouchRateLimited(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !fi.ModTime().Equal(old.Truncate(time.Nanosecond)) && time.Since(fi.ModTime()) < 30*time.Minute {
+	if time.Since(fi.ModTime()) < 30*time.Minute {
 		t.Fatalf("Touch within a minute of the last one changed mtime to %v", fi.ModTime())
 	}
 }

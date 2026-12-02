@@ -185,7 +185,8 @@ func TestListShowsNoSecret(t *testing.T) {
 	}
 	var out struct {
 		Destinations []struct {
-			Name, Type, PublicKey string
+			Name, Type string
+			PublicKey string `json:"public_key"`
 			Options               map[string]string
 			Plans                 []string
 		} `json:"destinations"`

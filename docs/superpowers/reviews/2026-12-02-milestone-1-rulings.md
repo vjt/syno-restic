@@ -1,0 +1,32 @@
+# Milestone 1: rulings taken during execution
+
+The plan was executed task by task by implementer subagents, each task reviewed for spec compliance and quality,
+then a whole-branch review and one fix wave. Where the plan was silent, wrong or ambiguous, the controller ruled and
+went on. Every ruling, in the order taken, with what it costs if wrong. Deferred minor findings were triaged by the
+final review: «can wait» items belong to the milestone named there.
+
+## Rulings
+- R1: Task 2's fail-closed check goes in a new `tools/test-fetch-bins.sh`, run as a step of ci.yml's test job — the plan's intent is a CI check; ci-test.sh never runs in CI — cost if wrong: one moved script.
+- R2: `tools/engine-tarball.sh <goarch>` extracts `bin/` from the built .spk's package.tgz (the exact bytes shipped) and packs those — tarball == package content by construction — cost if wrong: small rewrite.
+- R3: Task 2 pins every action in ci.yml by commit digest (checkout, setup-go, upload-artifact, gh-release) — M0 review asked for digests; plan wording assumed it was done — cost if wrong: none functional.
+- R4: packages.txt is written when `dsm_config` is true (system-restore info, cheap) — no extra config field (less code) — cost if wrong: one field added in M2.
+- R5: Task 8 Step 2 is verified on the reference NAS in a scratch dir with a LOCAL restic repo inside it (`restic init` on a temp path) and a tiny source; never the live repository; low load — the owner's standing limits — cost if wrong: none.
+- R6: Tasks 1-8 now; Task 9 deferred until the seed has finished (a reminder) — plan's own precondition — cost: issue #2 stays open until then.
+- R7: branch milestone-1 merged into main after final review (owner-delegated) — cost: revertable.
+- Ruling R8: SHA256SUMS holds the tarball line + per-file lines (plan text); verifying the download needs `sha256sum -c --ignore-missing`, then the extracted files against the same file — Task 8 README documents that two-step check — cost if wrong: README wording.
+- Ruling R9: release assets are `SHA256SUMS-<goarch>` (two matrix jobs can't both upload SHA256SUMS); artifacts keep `SHA256SUMS` — cost if wrong: asset rename.
+- ⚠️ tag-release path untested: no tag in M1 (tags are the owner's call; Task 9 installs from the CI artifact). Parked for final review: Minor «both matrix jobs call softprops on the same release → create race»; candidate fix = separate release job needs:package downloading artifacts. Ruling: fix in the final-review wave if the final reviewer agrees — cost if wrong: duplicate draft release on first tag.
+Task 4: complete (commits e7cdc20..e2412cc, review clean). ⚠️ runDir creation → Ruling R10: Task 7 MkdirAll's every state subdir it uses (run/, cache/, dumps/<plan>/, runs/<plan>/, logs/<plan>/) mode 0700 before Acquire — Acquire stays dumb — cost if wrong: one MkdirAll moves. Minors parked: no test that Touch after the interval moves mtime; Release twice errors (Task 7: single deferred Release); stray .lock with wider mode not re-chmodded.
+Task 5: complete (commits e2412cc..a9ead83, review clean). ⚠️ mounts read error = plain error → Task 7 exit 1 (Ruling R11: «anything else that failed», correct per Global Constraints). Minors parked for final wave: stat error other than NotExist on @share@ fails open (→ refuse); missing tests (other mount point /volume1/docs2, 2nd-source encrypted, mounts read error).
+Task 6: dispatched (base a9ead83, implementer a373bb93796bd3021, sonnet). Rulings in dispatch (R12): JSON keys from restic v0.20.0 source; global flags first; env = os.Environ()+2 vars; fixed excludes expanded (no braces in restic); limit 0 / empty repack → flag omitted; keep N!=0 only, -1=unlimited; Forget no-op on KeepAll; non-0/3 exit → partial Summary + error; Stage removes outputs the plan doesn't ask for; dir 0700, files 0600.
+Task 6: implementer DONE_WITH_CONCERNS (9d54dc8 RED, 37d3b27 GREEN, CI 46906123250). Ruling R13: add `--pack-size 128` (global, all calls) + `--exclude-caches` (backup) — parity with the shell seed on the same repo (128 MiB packs, Drive API calls) — implementer resumed for it. Concern 2 (forget with no policy when all counts 0 and !keep_all) parked → final wave: refuse in config validation. Concern 3 (Summary json tags = restic keys + errors, exit_code) accepted.
+Task 6: review (opus) Needs fixes. Important #1 (plan-mandated by the controller's clarification R12 «stderr → Log»): restic writes message_type error/exit_error JSON to STDERR (v0.20.0 source + reviewer's local 0.18 run) → Ruling R14: reviewer right, my clarification wrong; parse stderr lines too (errors → Summary.Errors, exit_error message into the returned error, rest → Log), fake emits errors on stderr. Enters fix loop.
+- Ruling R15 (load-bearing for Task 7): Minor #2 nil *Summary on Start/pipe failure → return &Summary{ExitCode:-1}; joins round 1.
+- ⚠️a confirmed gap → Ruling R16: synoconfbkp exactly as measured in legacy: `export --filepath=<path>` (single arg); joins round 1.
+- ⚠️c legacy ran `restic unlock` before backup → Ruling R17: wrapper gets `Unlock(ctx) error` (plain `unlock`, removes stale locks only), Task 7 calls it before Backup/Prune/Check; joins round 1.
+- Ruling R18 (Task 7): run tests need owner=0 on every secret and CI runs unprivileged → export the seam as `config.StatOwner` (rename only) so package run's tests can fake it — cost: one exported test seam.
+Task 7: review (opus) Needs fixes. Into fix round 1: I#1 nice 19 per-thread (Setpriority without LockOSThread → children may fork at nice 0; plan-mandated call, Ruling: reviewer right, add runtime.LockOSThread first in main); I#2 vacuous writable-config test; spec ❌ Focus 5 (errors count not asserted) and Focus 3 (fixture emits a summary).
+- ⚠️ TMPDIR → Ruling R19: restic/rclone temp files go to <root>/tmp (MkdirAll 0700, TMPDIR in restic env) — «root writes nothing outside the state dir», small RAM on DSM — joins round 1 (touches restic.command).
+- ⚠️ SIGTERM → Ruling R20: restic.command sets cmd.Cancel = SIGINT (restic exits cleanly, drops its lock) + WaitDelay 30 s — promotes Task 6 deferred minor «SIGKILL leaves lock» — joins round 1.
+- Parked — weakened duplicate-id test (plans lack retention, refused on retention first; passes via «docs» in message) — Ruling: real, can wait: M2 rewrites config into per-plan bundles (version 2) and its tests — cost if wrong: a duplicate-id regression goes unnoticed until M2.
+- Parked — README lists k/M/G/T, code also accepts b and any case — Ruling: README stricter than code, harmless — cost: none.

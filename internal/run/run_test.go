@@ -67,10 +67,13 @@ func startHolder(t *testing.T, dir, plan string) {
 
 type fixture struct {
 	env     Env
-	plan    *config.Plan
+	bundle  *config.Bundle // what env.Open returns
+	opened  int            // env.Open calls
 	stderr  *bytes.Buffer
 	resticL string // FAKE_RESTIC_LOG
 }
+
+const bundlePassword = "pw-from-the-bundle"
 
 const summaryLine = `{"message_type":"summary","files_new":2,"files_changed":0,"files_unmodified":5,` +
 	`"data_added":1234,"total_bytes_processed":5678,"total_duration":1.5,"snapshot_id":"abc123"}`
@@ -107,8 +110,9 @@ func newFixture(t *testing.T) *fixture {
 	root := t.TempDir()
 	fsroot := t.TempDir()
 	write(t, filepath.Join(fsroot, "volume1", "share", "file"), "data")
-	write(t, filepath.Join(root, "etc", "p1", "password"), "pw")
-	write(t, filepath.Join(root, "etc", "rclone.conf"), "[x]")
+	write(t, filepath.Join(root, "etc", "p1", "bundle.json"), "{}")
+	conf := filepath.Join(root, "etc", "p1", "rclone.conf")
+	write(t, conf, "[remote]")
 	pk := filepath.Join(t.TempDir(), "packages")
 	if err := os.MkdirAll(filepath.Join(pk, "Alpha"), 0o755); err != nil {
 		t.Fatal(err)
@@ -123,16 +127,19 @@ func newFixture(t *testing.T) *fixture {
 	f := &fixture{
 		stderr:  stderr,
 		resticL: rlog,
-		plan: &config.Plan{
-			ID: "p1", Repository: "rclone:remote:repo", Sources: []string{"/volume1/share"},
-			Retention: config.Retention{Daily: 7}, DSMConfig: true,
+		bundle: &config.Bundle{
+			Version: config.BundleVersion,
+			Plan: config.Plan{
+				ID: "p1", Repository: "rclone:remote:repo", Sources: []string{"/volume1/share"},
+				Retention: config.Retention{Daily: 7}, DSMConfig: true,
+			},
+			Password: bundlePassword,
 		},
 		env: Env{
 			Root: root, Host: "nas", Now: time.Now, FSRoot: fsroot, Stderr: stderr,
-			Restic: &restic.Restic{
-				Bin: abs(t, "testdata/fake-restic"), Rclone: "rclone", Repo: "rclone:remote:repo",
-				PasswordFile: filepath.Join(root, "etc", "p1", "password"),
-				RcloneConfig: filepath.Join(root, "etc", "rclone.conf"), CacheDir: filepath.Join(root, "cache"), TmpDir: filepath.Join(root, "tmp"),
+			Restic: &restic.Restic{ // a template: the bundle gives Repo, Password and RcloneConfig
+				Bin: abs(t, "testdata/fake-restic"), Rclone: "rclone",
+				CacheDir: filepath.Join(root, "cache"), TmpDir: filepath.Join(root, "tmp"),
 			},
 			Tools: dumps.Tools{
 				Synoconfbkp: abs(t, "../dumps/testdata/fake-synoconfbkp"),
@@ -141,6 +148,13 @@ func newFixture(t *testing.T) *fixture {
 			},
 			Mounts: func() (io.Reader, error) { return strings.NewReader(""), nil },
 		},
+	}
+	f.env.Open = func(id string) (*config.Bundle, string, error) {
+		f.opened++
+		if id != f.bundle.Plan.ID {
+			t.Errorf("Open(%q), want %q", id, f.bundle.Plan.ID)
+		}
+		return f.bundle, conf, nil
 	}
 	return f
 }
@@ -218,7 +232,7 @@ func (f *fixture) lockFree(t *testing.T) {
 
 func TestBackupHappyPath(t *testing.T) {
 	f := newFixture(t)
-	if rc := Backup(context.Background(), f.env, f.plan); rc != 0 {
+	if rc := Backup(context.Background(), f.env, "p1"); rc != 0 {
 		t.Fatalf("rc = %d, stderr %q", rc, f.stderr)
 	}
 	rec := f.onlyRecord(t)
@@ -236,6 +250,14 @@ func TestBackupHappyPath(t *testing.T) {
 	if len(calls) != 3 || !strings.Contains(calls[0], " unlock") || !strings.Contains(calls[1], " backup ") ||
 		!strings.Contains(calls[2], "forget --host nas --tag plan:p1") {
 		t.Errorf("restic calls = %q", calls)
+	}
+	for _, c := range calls {
+		if !strings.HasPrefix(c, "-r rclone:remote:repo ") {
+			t.Errorf("restic call not on the bundle's repository: %q", c)
+		}
+	}
+	if f.opened != 1 {
+		t.Errorf("Open called %d times, want 1", f.opened)
 	}
 	if !strings.Contains(calls[1], filepath.Join(f.env.Root, "dumps", "p1")) {
 		t.Errorf("backup call does not carry the dumps dir: %q", calls[1])
@@ -265,7 +287,7 @@ func TestBackupResticFailure(t *testing.T) {
 	t.Setenv("FAKE_RESTIC_SCRIPT", script)
 	t.Setenv("FAKE_RESTIC_EXIT", "1")
 	t.Setenv("FAKE_RESTIC_STDERR", `{"message_type":"exit_error","code":1,"message":"boom"}`)
-	if rc := Backup(context.Background(), f.env, f.plan); rc != 1 {
+	if rc := Backup(context.Background(), f.env, "p1"); rc != 1 {
 		t.Fatalf("rc = %d, want 1", rc)
 	}
 	rec := f.onlyRecord(t)
@@ -291,7 +313,7 @@ func TestBackupExit3IsSavedAndForgets(t *testing.T) {
 	f := newFixture(t)
 	t.Setenv("FAKE_RESTIC_EXIT", "3")
 	t.Setenv("FAKE_RESTIC_STDERR", `{"message_type":"error","error":{"message":"permission denied"},"item":"/volume1/share/x"}`)
-	if rc := Backup(context.Background(), f.env, f.plan); rc != 0 {
+	if rc := Backup(context.Background(), f.env, "p1"); rc != 0 {
 		t.Fatalf("rc = %d, want 0", rc)
 	}
 	if !f.called(t, "forget") {
@@ -306,7 +328,7 @@ func TestBackupExit3IsSavedAndForgets(t *testing.T) {
 func TestForgetFailureKeepsExit0(t *testing.T) {
 	f := newFixture(t)
 	t.Setenv("FAKE_RESTIC_FORGET_EXIT", "1")
-	if rc := Backup(context.Background(), f.env, f.plan); rc != 0 {
+	if rc := Backup(context.Background(), f.env, "p1"); rc != 0 {
 		t.Fatalf("rc = %d, want 0", rc)
 	}
 	rec := f.onlyRecord(t)
@@ -342,7 +364,7 @@ func TestBusyLock(t *testing.T) {
 			if err := os.Chtimes(filepath.Join(runDir, "p1.progress"), old, old); err != nil {
 				t.Fatal(err)
 			}
-			if rc := Backup(context.Background(), f.env, f.plan); rc != c.want {
+			if rc := Backup(context.Background(), f.env, "p1"); rc != c.want {
 				t.Fatalf("rc = %d, want %d", rc, c.want)
 			}
 			if !strings.Contains(f.stderr.String(), c.msg) {
@@ -351,6 +373,9 @@ func TestBusyLock(t *testing.T) {
 			if f.resticCalls(t) != nil {
 				t.Errorf("restic ran against a held lock: %q", f.resticCalls(t))
 			}
+			if f.opened != 0 {
+				t.Error("the bundle was opened with the lock held by another run")
+			}
 		})
 	}
 }
@@ -358,21 +383,123 @@ func TestBusyLock(t *testing.T) {
 func TestSecretOwnedByNonRootRefused(t *testing.T) {
 	f := newFixture(t)
 	setOwner(t, 1000)
-	if rc := Backup(context.Background(), f.env, f.plan); rc != 2 {
+	if rc := Backup(context.Background(), f.env, "p1"); rc != 2 {
 		t.Fatalf("rc = %d, want 2", rc)
 	}
 	if f.resticCalls(t) != nil {
 		t.Error("restic ran")
 	}
-	if !strings.Contains(f.stderr.String(), "password") {
+	if !strings.Contains(f.stderr.String(), "bundle.json") {
 		t.Errorf("stderr = %q", f.stderr)
+	}
+	if e, _ := f.onlyRecord(t)["error"].(string); !strings.Contains(e, "bundle.json") {
+		t.Errorf("record error = %q", e)
+	}
+}
+
+func TestWritableRcloneConfRefused(t *testing.T) {
+	f := newFixture(t)
+	if err := os.Chmod(filepath.Join(f.env.Root, "etc", "p1", "rclone.conf"), 0o664); err != nil {
+		t.Fatal(err)
+	}
+	if rc := Backup(context.Background(), f.env, "p1"); rc != 2 {
+		t.Fatalf("rc = %d, want 2", rc)
+	}
+	if f.resticCalls(t) != nil {
+		t.Error("restic ran")
+	}
+	if !strings.Contains(f.stderr.String(), "rclone.conf") {
+		t.Errorf("stderr = %q", f.stderr)
+	}
+}
+
+func TestOpenRefusedIsExit2(t *testing.T) {
+	f := newFixture(t)
+	f.env.Open = func(string) (*config.Bundle, string, error) {
+		f.opened++
+		return nil, "", fmt.Errorf("%w: not the approved plan", config.ErrRefused)
+	}
+	if rc := Backup(context.Background(), f.env, "p1"); rc != 2 {
+		t.Fatalf("rc = %d, want 2", rc)
+	}
+	if f.resticCalls(t) != nil {
+		t.Errorf("restic ran: %q", f.resticCalls(t))
+	}
+	rec := f.onlyRecord(t)
+	if e, _ := rec["error"].(string); !strings.Contains(e, "not the approved plan") || rec["exit_code"] != float64(2) {
+		t.Errorf("record = %v", rec)
+	}
+	if !strings.Contains(f.stderr.String(), "not the approved plan") {
+		t.Errorf("stderr = %q", f.stderr)
+	}
+	f.lockFree(t)
+}
+
+// P8: the plan id comes from argv; no path is built from it before it is valid.
+func TestBadPlanIDRefusedBeforeAnyPath(t *testing.T) {
+	for _, id := range []string{"../x", "../../x", "", "P1", "a/b"} {
+		f := newFixture(t)
+		entries, err := os.ReadDir(f.env.Root)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if rc := Backup(context.Background(), f.env, id); rc != 2 {
+			t.Errorf("%q: rc = %d, want 2", id, rc)
+		}
+		after, err := os.ReadDir(f.env.Root)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(after) != len(entries) {
+			t.Errorf("%q: the state dir changed: %v", id, after)
+		}
+		if _, err := os.Stat(filepath.Join(filepath.Dir(f.env.Root), "x")); !errors.Is(err, os.ErrNotExist) {
+			t.Errorf("%q: a path outside the state dir was created: %v", id, err)
+		}
+		if f.opened != 0 || f.resticCalls(t) != nil {
+			t.Errorf("%q: Open called %d times, restic calls %q", id, f.opened, f.resticCalls(t))
+		}
+	}
+}
+
+// The repository password travels in RESTIC_PASSWORD, from the bundle, and shows in no argument and no log.
+func TestPasswordFromTheBundleInTheEnvironment(t *testing.T) {
+	f := newFixture(t)
+	f.env.Restic.Bin = abs(t, "../restic/testdata/fake-restic") // dumps argv and the environment
+	args := filepath.Join(t.TempDir(), "args")
+	t.Setenv("FAKE_RESTIC_ARGS", args)
+	if rc := Check(context.Background(), f.env, "p1"); rc != 0 {
+		t.Fatalf("rc = %d, stderr %q", rc, f.stderr)
+	}
+	argv, err := os.ReadFile(args)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(string(argv), "--password-file") || strings.Contains(string(argv), bundlePassword) {
+		t.Errorf("argv = %q", argv)
+	}
+	if !strings.HasPrefix(string(argv), "-r\nrclone:remote:repo\n") {
+		t.Errorf("argv not on the bundle's repository: %q", argv)
+	}
+	env, err := os.ReadFile(args + ".env")
+	if err != nil {
+		t.Fatal(err)
+	}
+	conf := filepath.Join(f.env.Root, "etc", "p1", "rclone.conf")
+	for _, w := range []string{"RESTIC_PASSWORD=" + bundlePassword, "RCLONE_CONFIG=" + conf} {
+		if !strings.Contains("\n"+string(env), "\n"+w+"\n") {
+			t.Errorf("environment lacks %s", w)
+		}
+	}
+	if strings.Contains(f.logText(t), bundlePassword) || strings.Contains(f.stderr.String(), bundlePassword) {
+		t.Error("the password shows in the log or on stderr")
 	}
 }
 
 func TestSourceMissingRefused(t *testing.T) {
 	f := newFixture(t)
-	f.plan.Sources = []string{"/volume1/gone"}
-	if rc := Backup(context.Background(), f.env, f.plan); rc != 2 {
+	f.bundle.Plan.Sources = []string{"/volume1/gone"}
+	if rc := Backup(context.Background(), f.env, "p1"); rc != 2 {
 		t.Fatalf("rc = %d, want 2", rc)
 	}
 	if f.resticCalls(t) != nil {
@@ -387,7 +514,7 @@ func TestSourceMissingRefused(t *testing.T) {
 func TestMountsErrorIsExit1(t *testing.T) {
 	f := newFixture(t)
 	f.env.Mounts = func() (io.Reader, error) { return nil, errors.New("no proc") }
-	if rc := Backup(context.Background(), f.env, f.plan); rc != 1 {
+	if rc := Backup(context.Background(), f.env, "p1"); rc != 1 {
 		t.Fatalf("rc = %d, want 1", rc)
 	}
 }
@@ -395,7 +522,7 @@ func TestMountsErrorIsExit1(t *testing.T) {
 func TestStageFailureAbortsBeforeBackup(t *testing.T) {
 	f := newFixture(t)
 	f.env.Tools.Synoconfbkp = "/nonexistent/synoconfbkp"
-	if rc := Backup(context.Background(), f.env, f.plan); rc != 1 {
+	if rc := Backup(context.Background(), f.env, "p1"); rc != 1 {
 		t.Fatalf("rc = %d, want 1", rc)
 	}
 	if f.called(t, "backup") {
@@ -406,7 +533,7 @@ func TestStageFailureAbortsBeforeBackup(t *testing.T) {
 func TestUnlockFailureIsExit1(t *testing.T) {
 	f := newFixture(t)
 	f.env.Restic.Bin = "/bin/false"
-	if rc := Backup(context.Background(), f.env, f.plan); rc != 1 {
+	if rc := Backup(context.Background(), f.env, "p1"); rc != 1 {
 		t.Fatalf("rc = %d, want 1", rc)
 	}
 }
@@ -418,7 +545,7 @@ func TestKeepsNewest60(t *testing.T) {
 		write(t, filepath.Join(f.env.Root, "runs", "p1", name+".json"), "{}")
 		write(t, filepath.Join(f.env.Root, "logs", "p1", name+".log"), "x")
 	}
-	if rc := Backup(context.Background(), f.env, f.plan); rc != 0 {
+	if rc := Backup(context.Background(), f.env, "p1"); rc != 0 {
 		t.Fatalf("rc = %d", rc)
 	}
 	for _, g := range []string{"runs/p1/*.json", "logs/p1/*.log"} {
@@ -434,17 +561,17 @@ func TestKeepsNewest60(t *testing.T) {
 
 func TestPruneAndCheck(t *testing.T) {
 	f := newFixture(t)
-	f.plan.PruneMaxRepack = "50G"
-	f.plan.CheckSubset = "1/10"
+	f.bundle.Plan.PruneMaxRepack = "50G"
+	f.bundle.Plan.CheckSubset = "1/10"
 	tick := time.Now()
 	f.env.Now = func() time.Time { // records are named by second: two runs must not share one
 		tick = tick.Add(time.Second)
 		return tick
 	}
-	if rc := Prune(context.Background(), f.env, f.plan); rc != 0 {
+	if rc := Prune(context.Background(), f.env, "p1"); rc != 0 {
 		t.Fatalf("prune rc = %d", rc)
 	}
-	if rc := Check(context.Background(), f.env, f.plan); rc != 0 {
+	if rc := Check(context.Background(), f.env, "p1"); rc != 0 {
 		t.Fatalf("check rc = %d", rc)
 	}
 	calls := f.resticCalls(t)

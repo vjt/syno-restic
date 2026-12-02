@@ -35,6 +35,10 @@ func TestRunUsage(t *testing.T) {
 		{"run", "frobnicate", "p1"},
 		{"run", "backup", "p1", "extra"},
 		{"run", "backup", "p1", "--nonsense"},
+		{"run", "backup", "p1", "--sha256", "xyz"},
+		{"run", "backup", "p1", "--sha256", strings.Repeat("A", 64)},
+		{"run", "backup", "p1", "--sha256", strings.Repeat("a", 63)},
+		{"run", "backup", "p1", "--sha256", strings.Repeat("a", 65)},
 	} {
 		var out, errb bytes.Buffer
 		if rc := run(args, &out, &errb); rc != 2 || !strings.Contains(errb.String(), "usage: syno-restic run") {
@@ -43,24 +47,65 @@ func TestRunUsage(t *testing.T) {
 	}
 }
 
-func TestRunRefusesWritableConfig(t *testing.T) {
+func TestRunRefusesBadPlanID(t *testing.T) {
+	root := t.TempDir()
+	var out, errb bytes.Buffer
+	if rc := run([]string{"run", "backup", "../x", "--root", root, "--staged", t.TempDir()}, &out, &errb); rc != 2 {
+		t.Fatalf("rc=%d stderr=%q", rc, errb.String())
+	}
+	if entries, _ := os.ReadDir(root); len(entries) != 0 {
+		t.Errorf("state dir written: %v", entries)
+	}
+}
+
+func TestRunRefusesWritableBundle(t *testing.T) {
 	old := config.StatOwner
 	config.StatOwner = func(os.FileInfo) (uint32, bool) { return 0, true }
 	t.Cleanup(func() { config.StatOwner = old })
 	root := t.TempDir()
-	if err := os.MkdirAll(filepath.Join(root, "etc"), 0o700); err != nil {
+	if err := os.MkdirAll(filepath.Join(root, "etc", "p1"), 0o700); err != nil {
 		t.Fatal(err)
 	}
-	cfg := filepath.Join(root, "etc", "config.json")
-	if err := os.WriteFile(cfg, []byte(`{"version":1,"plans":[{"id":"p1","repository":"r","sources":["/volume1/share"],"retention":{"daily":7}}]}`), 0o600); err != nil {
+	installed := filepath.Join(root, "etc", "p1", "bundle.json")
+	if err := os.WriteFile(installed, []byte("{}"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.Chmod(cfg, 0o664); err != nil {
+	if err := os.Chmod(installed, 0o664); err != nil {
 		t.Fatal(err)
 	}
 	var out, errb bytes.Buffer
-	if rc := run([]string{"run", "backup", "p1", "--root", root}, &out, &errb); rc != 2 || !strings.Contains(errb.String(), "0664") {
+	if rc := run([]string{"run", "backup", "p1", "--root", root, "--staged", t.TempDir()}, &out, &errb); rc != 2 || !strings.Contains(errb.String(), "0664") {
 		t.Fatalf("rc=%d stderr=%q", rc, errb.String())
+	}
+}
+
+func TestRunRefusesAStagedPlanNotApproved(t *testing.T) {
+	old := config.StatOwner
+	config.StatOwner = func(os.FileInfo) (uint32, bool) { return 0, true }
+	t.Cleanup(func() { config.StatOwner = old })
+	root, staged := t.TempDir(), t.TempDir()
+	if err := os.WriteFile(filepath.Join(staged, "p1.json"), []byte("{}"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	var out, errb bytes.Buffer
+	args := []string{"run", "backup", "p1", "--root", root, "--staged", staged, "--sha256", strings.Repeat("a", 64)}
+	if rc := run(args, &out, &errb); rc != 2 || !strings.Contains(errb.String(), "not the one approved") {
+		t.Fatalf("rc=%d stderr=%q", rc, errb.String())
+	}
+	if _, err := os.Stat(filepath.Join(root, "etc", "p1")); !os.IsNotExist(err) {
+		t.Errorf("something was installed: %v", err)
+	}
+}
+
+func TestRootOf(t *testing.T) {
+	for in, want := range map[string]string{
+		"/volume2/@syno-restic/bin/syno-restic": "/volume2/@syno-restic",
+		"/volume1/@syno-restic/bin/syno-restic": "/volume1/@syno-restic",
+		"/tmp/e2e/bin/syno-restic":              "/tmp/e2e",
+	} {
+		if got := rootOf(in); got != want {
+			t.Errorf("rootOf(%q) = %q, want %q", in, got, want)
+		}
 	}
 }
 

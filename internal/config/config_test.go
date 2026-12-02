@@ -18,7 +18,7 @@ func fakeOwner(t *testing.T, uid uint32) {
 
 func writeFile(t *testing.T, mode os.FileMode, content string) string {
 	t.Helper()
-	p := filepath.Join(t.TempDir(), "config.json")
+	p := filepath.Join(t.TempDir(), "bundle.json")
 	if err := os.WriteFile(p, []byte(content), mode); err != nil {
 		t.Fatal(err)
 	}
@@ -28,115 +28,54 @@ func writeFile(t *testing.T, mode os.FileMode, content string) string {
 	return p
 }
 
-// planJSON is a valid plan plus extra members; the default retention is dropped when extra sets its own.
-func planJSON(extra string) string {
-	ret := `,"retention":{"daily":7}`
-	if strings.Contains(extra, `"retention"`) {
-		ret = ""
-	}
-	return `{"version":1,"plans":[{"id":"docs","name":"Documents","repository":"r","sources":["/volume1/docs"]` + ret + extra + `}]}`
+// withPlan parses the bundle fixture after change edited its plan.
+func withPlan(t *testing.T, change func(p map[string]any)) (*Bundle, error) {
+	t.Helper()
+	return with(t, func(m map[string]any) { change(sub(m, "plan")) })
 }
 
-func TestLoadValid(t *testing.T) {
-	fakeOwner(t, 0)
-	data, err := os.ReadFile("testdata/valid.json")
-	if err != nil {
-		t.Fatal(err)
-	}
-	c, err := Load(writeFile(t, 0o600, string(data)))
-	if err != nil {
-		t.Fatalf("Load: %v", err)
-	}
-	p, err := c.Plan("docs")
-	if err != nil {
-		t.Fatalf("Plan: %v", err)
-	}
-	if p.Repository != "rclone:remote:docs" || len(p.Sources) != 2 || p.Excludes[0] != "*.tmp" ||
-		p.Retention.Daily != 7 || p.Retention.Monthly != -1 || p.UploadLimitKiB != 1024 ||
-		p.PruneMaxRepack != "10G" || !p.DSMConfig || p.Postgres || p.CheckSubset != "5%" {
-		t.Errorf("unexpected plan: %+v", p)
-	}
-	if _, err := c.Plan("photos-2"); err != nil {
-		t.Errorf("Plan photos-2: %v", err)
-	}
-	if _, err := c.Plan("nope"); !errors.Is(err, ErrRefused) {
-		t.Errorf("unknown plan: want ErrRefused, got %v", err)
-	}
-}
-
-func TestLoadRefused(t *testing.T) {
+func TestPlanRefused(t *testing.T) {
 	cases := []struct {
-		name, body, want string
+		name   string
+		change func(p map[string]any)
+		field  string
 	}{
-		{"version 2", `{"version":2,"plans":[]}`, "version"},
-		{"version missing", `{"plans":[]}`, "version"},
-		{"syntax error", `{"version":`, ""},
-		{"trailing data", `{"version":1,"plans":[]} {}`, ""},
-		{"unknown field", planJSON(`,"bogus":1`), "bogus"},
-		{"id uppercase", strings.Replace(planJSON(""), `"docs"`, `"Docs"`, 1), "Docs"},
-		{"id empty", strings.Replace(planJSON(""), `"docs"`, `""`, 1), "id"},
-		{"id slash", strings.Replace(planJSON(""), `"docs"`, `"a/b"`, 1), "a/b"},
-		{"id too long", strings.Replace(planJSON(""), `"docs"`, `"`+strings.Repeat("a", 33)+`"`, 1), "id"},
-		{"empty repository", strings.Replace(planJSON(""), `"r"`, `""`, 1), "repository"},
-		{"no sources", `{"version":1,"plans":[{"id":"docs","name":"Documents","repository":"r","sources":[]}]}`, "sources"},
-		{"empty source", strings.Replace(planJSON(""), `"/volume1/docs"`, `""`, 1), "source"},
-		{"relative source", strings.Replace(planJSON(""), `/volume1/docs`, `volume1/docs`, 1), "volume1/docs"},
-		{"empty exclude", planJSON(`,"excludes":["a",""]`), "exclude"},
-		{"negative upload limit", planJSON(`,"upload_limit_kib":-1`), "upload_limit_kib"},
-		{"retention below -1", planJSON(`,"retention":{"daily":-2}`), "daily"},
-		{"all-zero retention", planJSON(`,"retention":{}`), "keep_all"},
-		{"bad max repack", planJSON(`,"prune_max_repack":"5 gigs"`), "prune_max_repack"},
-		{"max repack sign", planJSON(`,"prune_max_repack":"-5G"`), "prune_max_repack"},
-		{"keep_all with count", planJSON(`,"retention":{"keep_all":true,"daily":3}`), "keep_all"},
-		{"duplicate ids", `{"version":1,"plans":[` +
-			`{"id":"docs","name":"Documents","repository":"r","sources":["/volume1/docs"]},` +
-			`{"id":"docs","name":"Documents","repository":"r","sources":["/volume1/docs"]}]}`, "docs"},
+		{"id uppercase", func(p map[string]any) { p["id"] = "Docs" }, "id"},
+		{"id empty", func(p map[string]any) { p["id"] = "" }, "id"},
+		{"id slash", func(p map[string]any) { p["id"] = "a/b" }, "id"},
+		{"id too long", func(p map[string]any) { p["id"] = strings.Repeat("a", 33) }, "id"},
+		{"name empty", func(p map[string]any) { p["name"] = "" }, "name"},
+		{"name control", func(p map[string]any) { p["name"] = "a\nb" }, "name"},
+		{"name too long", func(p map[string]any) { p["name"] = strings.Repeat("a", 65) }, "name"},
+		{"empty repository", func(p map[string]any) { p["repository"] = "" }, "path"},
+		{"no sources", func(p map[string]any) { p["sources"] = []string{} }, "sources"},
+		{"empty source", func(p map[string]any) { p["sources"] = []string{""} }, "sources"},
+		{"relative source", func(p map[string]any) { p["sources"] = []string{"volume1/docs"} }, "sources"},
+		{"source control", func(p map[string]any) { p["sources"] = []string{"/volume1/docs\u0001"} }, "sources"},
+		{"empty exclude", func(p map[string]any) { p["excludes"] = []string{"a", ""} }, "excludes"},
+		{"exclude control", func(p map[string]any) { p["excludes"] = []string{"a\nb"} }, "excludes"},
+		{"negative upload limit", func(p map[string]any) { p["upload_limit_kib"] = -1 }, "upload_limit_kib"},
+		{"retention below -1", func(p map[string]any) { p["retention"] = map[string]any{"daily": -2} }, "retention"},
+		{"keep_all with count", func(p map[string]any) { p["retention"] = map[string]any{"keep_all": true, "daily": 3} }, "retention"},
+		{"bad max repack", func(p map[string]any) { p["prune_max_repack"] = "5 gigs" }, "prune_max_repack"},
+		{"max repack sign", func(p map[string]any) { p["prune_max_repack"] = "-5G" }, "prune_max_repack"},
+		{"max repack injection", func(p map[string]any) { p["prune_max_repack"] = "50G; reboot" }, "prune_max_repack"},
+		{"check subset junk", func(p map[string]any) { p["check_subset"] = "all" }, "check_subset"},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			fakeOwner(t, 0)
-			_, err := Load(writeFile(t, 0o600, tc.body))
-			if !errors.Is(err, ErrRefused) {
-				t.Fatalf("want ErrRefused, got %v", err)
-			}
-			if !strings.Contains(err.Error(), tc.want) {
-				t.Errorf("error %q does not name %q", err, tc.want)
+			_, err := withPlan(t, tc.change)
+			var fe *FieldError
+			if !errors.Is(err, ErrRefused) || !errors.As(err, &fe) || fe.Field != tc.field {
+				t.Fatalf("want a FieldError for %q wrapping ErrRefused, got %v", tc.field, err)
 			}
 		})
 	}
 }
 
-func TestLoadKeepAllAlone(t *testing.T) {
-	fakeOwner(t, 0)
-	if _, err := Load(writeFile(t, 0o600, planJSON(`,"retention":{"keep_all":true}`))); err != nil {
+func TestKeepAllAlone(t *testing.T) {
+	if _, err := withPlan(t, func(p map[string]any) { p["retention"] = map[string]any{"keep_all": true} }); err != nil {
 		t.Errorf("keep_all alone must be valid: %v", err)
-	}
-}
-
-func TestLoadUnknownFieldFixture(t *testing.T) {
-	fakeOwner(t, 0)
-	data, err := os.ReadFile("testdata/unknown_field.json")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err := Load(writeFile(t, 0o600, string(data))); !errors.Is(err, ErrRefused) {
-		t.Errorf("want ErrRefused, got %v", err)
-	}
-}
-
-func TestLoadMissingFile(t *testing.T) {
-	fakeOwner(t, 0)
-	_, err := Load(filepath.Join(t.TempDir(), "absent.json"))
-	if !errors.Is(err, ErrRefused) {
-		t.Errorf("want ErrRefused, got %v", err)
-	}
-}
-
-func TestLoadNotRootOwned(t *testing.T) {
-	fakeOwner(t, 1000)
-	_, err := Load(writeFile(t, 0o600, planJSON("")))
-	if !errors.Is(err, ErrRefused) {
-		t.Errorf("want ErrRefused, got %v", err)
 	}
 }
 
@@ -174,20 +113,51 @@ func TestSources(t *testing.T) {
 	}
 	for _, tc := range cases {
 		t.Run(tc.src, func(t *testing.T) {
-			fakeOwner(t, 0)
-			body := strings.Replace(planJSON(""), `/volume1/docs`, tc.src, 1)
-			_, err := Load(writeFile(t, 0o600, body))
+			_, err := withPlan(t, func(p map[string]any) { p["sources"] = []string{tc.src} })
 			if tc.ok && err != nil {
 				t.Errorf("want ok, got %v", err)
 			}
 			if !tc.ok {
-				if !errors.Is(err, ErrRefused) {
-					t.Errorf("want ErrRefused, got %v", err)
-				} else if !strings.Contains(err.Error(), "source") {
-					t.Errorf("error %q does not name the source field", err)
+				var fe *FieldError
+				if !errors.Is(err, ErrRefused) || !errors.As(err, &fe) || fe.Field != "sources" {
+					t.Errorf("want a FieldError for sources wrapping ErrRefused, got %v", err)
 				}
 			}
 		})
+	}
+}
+
+func TestSourcesStoredClean(t *testing.T) {
+	for src, want := range map[string]string{
+		"/volume1/docs/":           "/volume1/docs",
+		"/volume1//docs":           "/volume1/docs",
+		"/volume1/x/../docs":       "/volume1/docs",
+		"/volume1/@appdata/app/./": "/volume1/@appdata/app",
+	} {
+		b, err := withPlan(t, func(p map[string]any) { p["sources"] = []string{src} })
+		if err != nil {
+			t.Errorf("%q: %v", src, err)
+			continue
+		}
+		if got := b.Plan.Sources[0]; got != want {
+			t.Errorf("%q parsed as %q, want %q", src, got, want)
+		}
+	}
+}
+
+func TestPruneMaxRepackAccepted(t *testing.T) {
+	for _, v := range []string{"", "500", "500k", "5G", "1t", "10M"} {
+		if _, err := withPlan(t, func(p map[string]any) { p["prune_max_repack"] = v }); err != nil {
+			t.Errorf("prune_max_repack %q: %v", v, err)
+		}
+	}
+}
+
+func TestCheckSubsetAccepted(t *testing.T) {
+	for _, v := range []string{"", "5%", "2.5%", "1/10", "2G", "500k"} {
+		if _, err := withPlan(t, func(p map[string]any) { p["check_subset"] = v }); err != nil {
+			t.Errorf("check_subset %q: %v", v, err)
+		}
 	}
 }
 
@@ -232,69 +202,5 @@ func TestCheckSecretMissing(t *testing.T) {
 	fakeOwner(t, 0)
 	if err := CheckSecret(filepath.Join(t.TempDir(), "absent")); !errors.Is(err, ErrRefused) {
 		t.Errorf("want ErrRefused, got %v", err)
-	}
-}
-
-func TestPruneMaxRepackAccepted(t *testing.T) {
-	fakeOwner(t, 0)
-	for _, v := range []string{"", "500", "500k", "5G", "1t", "10M"} {
-		if _, err := Load(writeFile(t, 0o600, planJSON(`,"prune_max_repack":"`+v+`"`))); err != nil {
-			t.Errorf("prune_max_repack %q: %v", v, err)
-		}
-	}
-}
-
-func TestSourcesStoredClean(t *testing.T) {
-	fakeOwner(t, 0)
-	for src, want := range map[string]string{
-		"/volume1/docs/":           "/volume1/docs",
-		"/volume1//docs":           "/volume1/docs",
-		"/volume1/x/../docs":       "/volume1/docs",
-		"/volume1/@appdata/app/./": "/volume1/@appdata/app",
-	} {
-		body := strings.Replace(planJSON(""), `/volume1/docs`, src, 1)
-		c, err := Load(writeFile(t, 0o600, body))
-		if err != nil {
-			t.Errorf("%q: %v", src, err)
-			continue
-		}
-		if got := c.Plans[0].Sources[0]; got != want {
-			t.Errorf("%q loaded as %q, want %q", src, got, want)
-		}
-	}
-}
-
-func TestPlanFormRules(t *testing.T) {
-	fakeOwner(t, 0)
-	cases := []struct {
-		name, extra, field string
-	}{
-		{"name empty", `,"name":""`, "name"},
-		{"name control", `,"name":"a\nb"`, "name"},
-		{"name too long", `,"name":"` + strings.Repeat("a", 65) + `"`, "name"},
-		{"max repack injection", `,"prune_max_repack":"50G; reboot"`, "prune_max_repack"},
-		{"check subset junk", `,"check_subset":"all"`, "check_subset"},
-		{"source control", `,"sources":["/volume1/docs\u0001"]`, "sources"},
-		{"exclude control", `,"excludes":["a\nb"]`, "excludes"},
-	}
-	for _, tc := range cases {
-		t.Run(tc.name, func(t *testing.T) {
-			// a repeated member overrides the earlier one in encoding/json
-			body := planJSON(tc.extra)
-			_, err := Load(writeFile(t, 0o600, body))
-			var fe *FieldError
-			if !errors.Is(err, ErrRefused) || !errors.As(err, &fe) || fe.Field != tc.field {
-				t.Fatalf("want a FieldError for %q wrapping ErrRefused, got %v", tc.field, err)
-			}
-		})
-	}
-}
-
-func TestCheckSubsetAccepted(t *testing.T) {
-	fakeOwner(t, 0)
-	for _, v := range []string{"", "5%", "2.5%", "1/10", "2G", "500k"} {
-		if _, err := Load(writeFile(t, 0o600, planJSON(`,"check_subset":"`+v+`"`))); err != nil {
-			t.Errorf("check_subset %q: %v", v, err)
-		}
 	}
 }

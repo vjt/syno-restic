@@ -133,3 +133,20 @@ func TestFirstRefusalInSourceOrder(t *testing.T) {
 		t.Fatalf("not the first refusal: %v", err)
 	}
 }
+
+// App-data sources may be empty: «empty means not mounted» is about shares, and a package's home often is empty.
+func TestEmptyAppDirOK(t *testing.T) {
+	root := t.TempDir()
+	for _, d := range []string{"volume1/@apphome/app", "volume1/@appdata/app", "volume2/@appconf/app"} {
+		mkdir(t, root, d)
+		if err := Sources(root, []string{"/" + d}, strings.NewReader("")); err != nil {
+			t.Errorf("%s: %v", d, err)
+		}
+	}
+}
+
+func TestMissingAppDirRefused(t *testing.T) {
+	root := t.TempDir()
+	err := Sources(root, []string{"/volume1/@apphome/app"}, strings.NewReader(""))
+	refused(t, err, "/volume1/@apphome/app")
+}

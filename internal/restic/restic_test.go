@@ -44,7 +44,7 @@ func fake(t *testing.T, script string, exit string, stderr string) (*Restic, str
 	var log bytes.Buffer
 	return &Restic{
 		Bin: bin, Rclone: "/nonexistent/rclone", Repo: "rclone:gd:repo",
-		PasswordFile: "/root/etc/p1/password", RcloneConfig: "/root/etc/rclone.conf",
+		Password: "pw", RcloneConfig: "/root/etc/rclone.conf",
 		CacheDir: "/root/cache", TmpDir: "/root/tmp", Log: &log,
 	}, args, &log
 }
@@ -103,7 +103,7 @@ func TestBackupOK(t *testing.T) {
 
 	args := argv(t, argsFile)
 	for _, w := range [][]string{
-		{"-r", "rclone:gd:repo"}, {"--password-file", "/root/etc/p1/password"}, {"--cache-dir", "/root/cache"},
+		{"-r", "rclone:gd:repo"}, {"--cache-dir", "/root/cache"},
 		{"-o", "rclone.program=/nonexistent/rclone"},
 		{"--pack-size", "128"}, {"backup", "--json"}, {"--exclude-caches"}, {"--tag", "plan:p1"}, {"--limit-upload", "8000"},
 		{"--exclude", "@eaDir"}, {"--exclude", "#recycle"}, {"--exclude", "#snapshot"}, {"--exclude", "@tmp"},
@@ -122,7 +122,7 @@ func TestBackupOK(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, w := range []string{"RCLONE_DRIVE_STOP_ON_UPLOAD_LIMIT=true", "RCLONE_CONFIG=/root/etc/rclone.conf", "TMPDIR=/root/tmp"} {
+	for _, w := range []string{"RCLONE_DRIVE_STOP_ON_UPLOAD_LIMIT=true", "RCLONE_CONFIG=/root/etc/rclone.conf", "TMPDIR=/root/tmp", "RESTIC_PASSWORD=pw"} {
 		if !strings.Contains(string(env), w+"\n") {
 			t.Errorf("env lacks %s", w)
 		}
@@ -392,13 +392,17 @@ func TestPasswordGoesInTheEnvironment(t *testing.T) {
 	}
 }
 
-func TestPasswordFileWhenNoPassword(t *testing.T) {
+// The password only ever travels in the environment: there is no password file to fall back on.
+func TestNoPasswordFile(t *testing.T) {
 	r, argsFile, _ := fake(t, "", "0", "")
+	r.Password = ""
 	if err := r.Unlock(context.Background()); err != nil {
 		t.Fatal(err)
 	}
-	if args := argv(t, argsFile); !hasSeq(args, "--password-file", "/root/etc/p1/password") {
-		t.Errorf("argv %q lacks --password-file", args)
+	for _, a := range argv(t, argsFile) {
+		if a == "--password-file" {
+			t.Errorf("argv %q carries --password-file", argv(t, argsFile))
+		}
 	}
 }
 

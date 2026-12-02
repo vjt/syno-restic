@@ -426,6 +426,11 @@ func TestPruneAndCheck(t *testing.T) {
 	f := newFixture(t)
 	f.plan.PruneMaxRepack = "50G"
 	f.plan.CheckSubset = "1/10"
+	tick := time.Now()
+	f.env.Now = func() time.Time { // records are named by second: two runs must not share one
+		tick = tick.Add(time.Second)
+		return tick
+	}
 	if rc := Prune(context.Background(), f.env, f.plan); rc != 0 {
 		t.Fatalf("prune rc = %d", rc)
 	}

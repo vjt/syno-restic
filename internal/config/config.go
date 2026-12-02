@@ -15,6 +15,8 @@ import (
 	"regexp"
 	"strings"
 	"syscall"
+	"unicode"
+	"unicode/utf8"
 )
 
 // ErrRefused is wrapped by every error returned from this package.
@@ -29,6 +31,7 @@ type Config struct {
 // Plan describes one backup plan.
 type Plan struct {
 	ID             string    `json:"id"`
+	Name           string    `json:"name"`
 	Repository     string    `json:"repository"`
 	Sources        []string  `json:"sources"`
 	Excludes       []string  `json:"excludes"`
@@ -63,7 +66,45 @@ var (
 	volumeRe = regexp.MustCompile(`^volume[0-9]+$`)
 	// sizeRe is restic's size syntax (ui.ParseBytes): digits, then an optional unit.
 	sizeRe = regexp.MustCompile(`^[0-9]+[bBkKmMgGtT]?$`)
+	// checkSubsetRe is restic check's --read-data-subset syntax: a percentage, n/t or a size.
+	checkSubsetRe = regexp.MustCompile(`^([0-9]+(\.[0-9]+)?%|[0-9]+/[0-9]+|[0-9]+[kKmMgGtT])?$`)
 )
+
+// FieldError is a refusal that names the form field at fault: Field is the
+// key plans.save uses for it. It wraps ErrRefused.
+type FieldError struct {
+	Field string
+	Err   error
+}
+
+func (e *FieldError) Error() string { return e.Err.Error() }
+func (e *FieldError) Unwrap() error { return e.Err }
+
+// refuseField is refuse, naming the field.
+func refuseField(field, format string, args ...any) error {
+	return &FieldError{Field: field, Err: refuse(format, args...)}
+}
+
+// ValidPlanID reports whether id may name a plan (and so a file and a task).
+func ValidPlanID(id string) bool { return planIDRe.MatchString(id) }
+
+func hasControl(s string) bool {
+	return strings.IndexFunc(s, unicode.IsControl) >= 0
+}
+
+// decodeStrict parses one JSON object into v: unknown fields and trailing
+// data are refused. what names the document in the error.
+func decodeStrict(data []byte, v any, what string) error {
+	dec := json.NewDecoder(bytes.NewReader(data))
+	dec.DisallowUnknownFields()
+	if err := dec.Decode(v); err != nil {
+		return refuse("%s: %v", what, err)
+	}
+	if _, err := dec.Token(); err != io.EOF {
+		return refuse("%s: trailing data after the JSON object", what)
+	}
+	return nil
+}
 
 func refuse(format string, args ...any) error {
 	return fmt.Errorf("%w: "+format, append([]any{ErrRefused}, args...)...)
@@ -97,14 +138,9 @@ func Load(path string) (*Config, error) {
 	if err != nil {
 		return nil, refuse("%s: %v", path, err)
 	}
-	dec := json.NewDecoder(bytes.NewReader(data))
-	dec.DisallowUnknownFields()
 	var c Config
-	if err := dec.Decode(&c); err != nil {
-		return nil, refuse("%s: %v", path, err)
-	}
-	if _, err := dec.Token(); err != io.EOF {
-		return nil, refuse("%s: trailing data after the config object", path)
+	if err := decodeStrict(data, &c, path); err != nil {
+		return nil, err
 	}
 	if err := c.Validate(); err != nil {
 		return nil, err
@@ -142,31 +178,43 @@ func (c *Config) Validate() error {
 }
 
 func (p *Plan) validate() error {
-	if !planIDRe.MatchString(p.ID) {
-		return refuse("plan id %q: must match [a-z0-9-]{1,32}", p.ID)
+	if !ValidPlanID(p.ID) {
+		return refuseField("id", "plan id %q: must match [a-z0-9-]{1,32}", p.ID)
+	}
+	if n := utf8.RuneCountInString(p.Name); n < 1 || n > 64 || hasControl(p.Name) {
+		return refuseField("name", "plan %q: name must be 1-64 characters, no control characters", p.ID)
 	}
 	if p.Repository == "" {
-		return refuse("plan %q: repository is empty", p.ID)
+		return refuseField("path", "plan %q: repository is empty", p.ID)
 	}
 	if len(p.Sources) == 0 {
-		return refuse("plan %q: sources is empty", p.ID)
+		return refuseField("sources", "plan %q: sources is empty", p.ID)
 	}
 	for i, s := range p.Sources {
+		if hasControl(s) {
+			return refuseField("sources", "plan %q: source has a control character", p.ID)
+		}
 		if err := checkSource(s); err != nil {
-			return refuse("plan %q: source %q: %v", p.ID, s, err)
+			return refuseField("sources", "plan %q: source %q: %v", p.ID, s, err)
 		}
 		p.Sources[i] = filepath.Clean(s) // what was validated is what is used
 	}
 	for _, e := range p.Excludes {
 		if e == "" {
-			return refuse("plan %q: empty exclude pattern", p.ID)
+			return refuseField("excludes", "plan %q: empty exclude pattern", p.ID)
+		}
+		if hasControl(e) {
+			return refuseField("excludes", "plan %q: exclude pattern has a control character", p.ID)
 		}
 	}
 	if p.UploadLimitKiB < 0 {
-		return refuse("plan %q: upload_limit_kib %d is negative", p.ID, p.UploadLimitKiB)
+		return refuseField("upload_limit_kib", "plan %q: upload_limit_kib %d is negative", p.ID, p.UploadLimitKiB)
 	}
 	if p.PruneMaxRepack != "" && !sizeRe.MatchString(p.PruneMaxRepack) {
-		return refuse("plan %q: prune_max_repack %q: want a size such as 500M or 5G", p.ID, p.PruneMaxRepack)
+		return refuseField("prune_max_repack", "plan %q: prune_max_repack %q: want a size such as 500M or 5G", p.ID, p.PruneMaxRepack)
+	}
+	if !checkSubsetRe.MatchString(p.CheckSubset) {
+		return refuseField("check_subset", "plan %q: check_subset %q: want a percentage (5%%), a fraction (1/10) or a size (2G)", p.ID, p.CheckSubset)
 	}
 	r := p.Retention
 	counts := []struct {
@@ -176,17 +224,17 @@ func (p *Plan) validate() error {
 	kept := false
 	for _, c := range counts {
 		if c.n < -1 {
-			return refuse("plan %q: retention.%s %d is below -1", p.ID, c.name, c.n)
+			return refuseField("retention", "plan %q: retention.%s %d is below -1", p.ID, c.name, c.n)
 		}
 		if r.KeepAll && c.n != 0 {
-			return refuse("plan %q: retention.keep_all is ambiguous with retention.%s %d", p.ID, c.name, c.n)
+			return refuseField("retention", "plan %q: retention.keep_all is ambiguous with retention.%s %d", p.ID, c.name, c.n)
 		}
 		if c.n != 0 {
 			kept = true
 		}
 	}
 	if !kept && !r.KeepAll {
-		return refuse("plan %q: retention keeps nothing: set a keep count (daily, weekly, monthly, yearly) or keep_all", p.ID)
+		return refuseField("retention", "plan %q: retention keeps nothing: set a keep count (daily, weekly, monthly, yearly) or keep_all", p.ID)
 	}
 	return nil
 }

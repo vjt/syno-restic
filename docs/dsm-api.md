@@ -116,7 +116,8 @@ in Task 9: when the CGI answers **without reading a request body it was sent** (
 for an unknown method, 101 for a body over 1 MiB), the reply arrives but the response is cut at the HTTP layer:
 HTTP/2 `RST_STREAM INTERNAL_ERROR` after the body, HTTP/1.1 a chunked reply without its last chunk. With an
 empty body, or once the CGI has read the body, the reply ends cleanly. See the design's «Milestone 2
-measurements».
+measurements». Since then the CGI discards the body (CONTENT_LENGTH bytes, at most 1 MiB, never parsed) before
+every early reply; not yet measured on the NAS.
 
 ## Calls used from a root shell (the controller's, not the page's)
 

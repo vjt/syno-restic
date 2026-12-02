@@ -1,5 +1,6 @@
 // Package api is the package's CGI: one POST per call, answered with DSM's WebAPI envelope. Nothing runs
-// before the admin gate passes: no body read, no file touched, no subprocess but the gate's own.
+// before the admin gate passes: no body parsed (a refusal only discards it), no file touched, no subprocess but
+// the gate's own.
 package api
 
 import (
@@ -55,26 +56,31 @@ func User(ctx context.Context) string {
 	return u
 }
 
-// ServeCGI answers one CGI request. env reads the CGI environment, body is stdin.
+// ServeCGI answers one CGI request. env reads the CGI environment, body is stdin. Every reply sent before the body
+// is read (105, 103) first discards it, as readObject does before its 101 for a body over maxBody.
 func (s *Server) ServeCGI(env func(string) string, body io.Reader, w io.Writer) {
+	refuse := func(e *Error) {
+		discard(env("CONTENT_LENGTH"), body)
+		reply(w, nil, e)
+	}
 	if env("REQUEST_METHOD") != "POST" || !isJSON(env("CONTENT_TYPE")) || env("HTTP_X_SYNO_TOKEN") == "" {
-		reply(w, nil, &Error{Code: 105})
+		refuse(&Error{Code: 105})
 		return
 	}
 	user, err := s.Gate.Admin()
 	if err != nil {
-		reply(w, nil, &Error{Code: 105})
+		refuse(&Error{Code: 105})
 		return
 	}
 	q, _ := url.ParseQuery(env("QUERY_STRING"))
 	name := q.Get("method")
 	if !methodRe.MatchString(name) {
-		reply(w, nil, &Error{Code: 103, Key: "method"})
+		refuse(&Error{Code: 103, Key: "method"})
 		return
 	}
 	h, ok := handlers[name]
 	if !ok {
-		reply(w, nil, &Error{Code: 103, Key: "method"})
+		refuse(&Error{Code: 103, Key: "method"})
 		return
 	}
 	params, err := readObject(env("CONTENT_LENGTH"), body)
@@ -98,11 +104,25 @@ func isJSON(ct string) bool {
 	return strings.TrimSpace(base) == "application/json"
 }
 
-// readObject reads exactly CONTENT_LENGTH bytes (at most 1 MiB, none read when it is more) and requires one JSON object.
+// discard drops min(CONTENT_LENGTH, maxBody) bytes of the body unparsed; a missing, invalid or non-positive length
+// drops nothing. DSM's web server cuts the reply to a request whose body the CGI left unread (HTTP/2 stream reset,
+// HTTP/1.1 missing last chunk), which a browser may report as a network error instead of the reply.
+func discard(length string, body io.Reader) {
+	if n, err := strconv.Atoi(length); err == nil && n > 0 {
+		io.CopyN(io.Discard, body, int64(min(n, maxBody)))
+	}
+}
+
+// readObject reads exactly CONTENT_LENGTH bytes (at most maxBody) and requires one JSON object. A body over maxBody
+// is discarded up to maxBody, unparsed, before the 101.
 func readObject(length string, body io.Reader) (json.RawMessage, error) {
 	bad := &Error{Code: 101, Key: "body"}
 	n, err := strconv.Atoi(length)
-	if err != nil || n <= 0 || n > maxBody {
+	if err != nil || n <= 0 {
+		return nil, bad
+	}
+	if n > maxBody {
+		discard(length, body)
 		return nil, bad
 	}
 	buf := make([]byte, n)

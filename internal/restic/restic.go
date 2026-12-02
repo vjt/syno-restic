@@ -11,6 +11,7 @@ import (
 	"os"
 	"os/exec"
 	"strconv"
+	"strings"
 	"sync"
 	"time"
 
@@ -20,6 +21,9 @@ import (
 // Restic is a configured restic invocation: binary, repository and secrets.
 type Restic struct {
 	Bin, Rclone, Repo, PasswordFile, RcloneConfig, CacheDir string
+	// Password, if set, is passed as RESTIC_PASSWORD and PasswordFile is not used:
+	// the environment is not visible to other users, the arguments are.
+	Password string
 	// TmpDir, if set, is TMPDIR for restic and rclone, so their temp files stay in the state dir.
 	TmpDir string
 	// Log receives restic's stderr and any stdout line that is not JSON.
@@ -71,18 +75,23 @@ func (r *Restic) log() io.Writer {
 }
 
 func (r *Restic) command(ctx context.Context, args ...string) *exec.Cmd {
-	full := []string{
-		"-r", r.Repo,
-		"--password-file", r.PasswordFile,
+	full := []string{"-r", r.Repo}
+	if r.Password == "" {
+		full = append(full, "--password-file", r.PasswordFile)
+	}
+	full = append(full,
 		"--cache-dir", r.CacheDir,
 		"-o", "rclone.program=" + r.Rclone,
 		"--pack-size", packSizeMiB, // as the shell version: fewer, larger files on Google Drive
-	}
+	)
 	cmd := exec.CommandContext(ctx, r.Bin, append(full, args...)...)
 	cmd.Env = append(os.Environ(),
 		"RCLONE_CONFIG="+r.RcloneConfig,
 		"RCLONE_DRIVE_STOP_ON_UPLOAD_LIMIT=true",
 	)
+	if r.Password != "" {
+		cmd.Env = append(cmd.Env, "RESTIC_PASSWORD="+r.Password)
+	}
 	if r.TmpDir != "" {
 		cmd.Env = append(cmd.Env, "TMPDIR="+r.TmpDir)
 	}
@@ -268,13 +277,82 @@ func (r *Restic) run(ctx context.Context, name string, args ...string) error {
 	return nil
 }
 
+// ErrNoRepository: restic exit 10, there is no repository at the location.
+var ErrNoRepository = errors.New("restic: repository does not exist")
+
+// ErrWrongPassword: restic exit 12, the password does not open the repository.
+var ErrWrongPassword = errors.New("restic: wrong password")
+
+// tail keeps the last n lines written to it.
+type tail struct {
+	n     int
+	lines []string
+	part  string
+}
+
+func (t *tail) Write(p []byte) (int, error) {
+	t.part += string(p)
+	for {
+		i := strings.IndexByte(t.part, '\n')
+		if i < 0 {
+			return len(p), nil
+		}
+		t.lines = append(t.lines, t.part[:i])
+		if len(t.lines) > t.n {
+			t.lines = t.lines[1:]
+		}
+		t.part = t.part[i+1:]
+	}
+}
+
+func (t *tail) String() string {
+	lines := t.lines
+	if t.part != "" {
+		lines = append(append([]string{}, lines...), t.part)
+		if len(lines) > t.n {
+			lines = lines[1:]
+		}
+	}
+	return strings.Join(lines, "\n")
+}
+
+// runQuiet executes a subcommand, discarding stdout. Exit 10 and 12 map to
+// ErrNoRepository and ErrWrongPassword; any other failure carries the last five
+// stderr lines.
+func (r *Restic) runQuiet(ctx context.Context, name string, args ...string) error {
+	stderr := &tail{n: 5}
+	cmd := r.command(ctx, append([]string{name}, args...)...)
+	cmd.Stderr = stderr
+	err := cmd.Run()
+	if err == nil {
+		return nil
+	}
+	switch code := exitCode(err); code {
+	case 10:
+		return fmt.Errorf("restic %s: %w", name, ErrNoRepository)
+	case 12:
+		return fmt.Errorf("restic %s: %w", name, ErrWrongPassword)
+	default:
+		return fmt.Errorf("restic %s: exit code %d: %w: %s", name, code, err, stderr)
+	}
+}
+
+// Init creates the repository.
+func (r *Restic) Init(ctx context.Context) error { return r.runQuiet(ctx, "init") }
+
+// CatConfig reads the repository's config: it succeeds only if the repository
+// exists and the password opens it.
+func (r *Restic) CatConfig(ctx context.Context) error { return r.runQuiet(ctx, "cat", "config") }
+
 // Forget applies the plan's retention to the snapshots of host tagged with
 // the plan, and prunes. It does nothing for a keep-all plan.
 func (r *Restic) Forget(ctx context.Context, plan *config.Plan, host string) error {
 	if plan.Retention.KeepAll {
 		return nil
 	}
-	args := []string{"--host", host, "--tag", "plan:" + plan.ID}
+	// Group by host and tags, not restic's default host and paths: one group per
+	// plan, so retention still applies to snapshots taken before the sources changed.
+	args := []string{"--host", host, "--tag", "plan:" + plan.ID, "--group-by", "host,tags"}
 	for _, k := range []struct {
 		kind string
 		n    int

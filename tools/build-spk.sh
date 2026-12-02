@@ -1,6 +1,8 @@
 #!/bin/sh
 # Builds dist/syno-restic-<version>-<dsm arch>.spk for one Go architecture: the Go engine, the pinned restic and
-# rclone (tools/fetch-bins.sh), the UI. Version from VERSION. Usage: tools/build-spk.sh <amd64|arm64>
+# rclone (tools/fetch-bins.sh), the UI, and ui/engine.json naming the version, the arch and the SHA-256 of each of the
+# three binaries packed (what the page shows and checks when it installs the engine as root). Version from VERSION.
+# Usage: tools/build-spk.sh <amd64|arm64>
 set -eu
 goarch=${1:?usage: tools/build-spk.sh <amd64|arm64>}
 cd "$(dirname "$0")/.."
@@ -19,6 +21,9 @@ CGO_ENABLED=0 GOOS=linux GOARCH=$goarch go build -trimpath -ldflags "-s -w -X ma
   -o "$work/pkg/bin/syno-restic" ./cmd/syno-restic
 tools/fetch-bins.sh "$goarch" "$work/pkg/bin"
 cp -R ui "$work/pkg/ui"
+digest() { sha256sum "$work/pkg/bin/$1" | cut -d' ' -f1; }
+printf '{"version":"%s","arch":"%s","files":{"syno-restic":"%s","restic":"%s","rclone":"%s"}}\n' \
+  "$version" "$dsmarch" "$(digest syno-restic)" "$(digest restic)" "$(digest rclone)" > "$work/pkg/ui/engine.json"
 
 chmod -R u+rwX,go+rX,go-w "$work/pkg"
 chmod 755 "$work/pkg/ui/api.cgi"

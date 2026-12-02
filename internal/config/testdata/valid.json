@@ -3,6 +3,7 @@
   "plans": [
     {
       "id": "docs",
+      "name": "Documents",
       "repository": "rclone:remote:docs",
       "sources": ["/volume1/docs", "/volume1/@appdata/app"],
       "excludes": ["*.tmp"],
@@ -15,6 +16,7 @@
     },
     {
       "id": "photos-2",
+      "name": "Photos",
       "repository": "rclone:remote:photos",
       "sources": ["/volume2/photo"],
       "retention": {"daily": 3}

@@ -1,0 +1,28 @@
+{
+  "version": 2,
+  "plan": {
+    "id": "docs",
+    "name": "Documents",
+    "repository": "rclone:offsite:backups/nas",
+    "sources": ["/volume1/docs"],
+    "excludes": ["*.tmp"],
+    "retention": {"daily": 7, "weekly": 4, "monthly": -1, "yearly": 0, "keep_all": false},
+    "upload_limit_kib": 0,
+    "prune_max_repack": "50G",
+    "dsm_config": true,
+    "postgres": false,
+    "check_subset": ""
+  },
+  "password": "correct horse battery staple",
+  "remote": {
+    "name": "offsite",
+    "type": "sftp",
+    "options": {
+      "host": "backup.example",
+      "port": "22",
+      "user": "nas",
+      "shell_type": "none",
+      "key_pem": "-----BEGIN PRIVATE KEY-----\\nAAAA\\n-----END PRIVATE KEY-----\\n"
+    }
+  }
+}

@@ -34,7 +34,7 @@ func planJSON(extra string) string {
 	if strings.Contains(extra, `"retention"`) {
 		ret = ""
 	}
-	return `{"version":1,"plans":[{"id":"docs","repository":"r","sources":["/volume1/docs"]` + ret + extra + `}]}`
+	return `{"version":1,"plans":[{"id":"docs","name":"Documents","repository":"r","sources":["/volume1/docs"]` + ret + extra + `}]}`
 }
 
 func TestLoadValid(t *testing.T) {
@@ -78,7 +78,7 @@ func TestLoadRefused(t *testing.T) {
 		{"id slash", strings.Replace(planJSON(""), `"docs"`, `"a/b"`, 1), "a/b"},
 		{"id too long", strings.Replace(planJSON(""), `"docs"`, `"`+strings.Repeat("a", 33)+`"`, 1), "id"},
 		{"empty repository", strings.Replace(planJSON(""), `"r"`, `""`, 1), "repository"},
-		{"no sources", `{"version":1,"plans":[{"id":"docs","repository":"r","sources":[]}]}`, "sources"},
+		{"no sources", `{"version":1,"plans":[{"id":"docs","name":"Documents","repository":"r","sources":[]}]}`, "sources"},
 		{"empty source", strings.Replace(planJSON(""), `"/volume1/docs"`, `""`, 1), "source"},
 		{"relative source", strings.Replace(planJSON(""), `/volume1/docs`, `volume1/docs`, 1), "volume1/docs"},
 		{"empty exclude", planJSON(`,"excludes":["a",""]`), "exclude"},
@@ -89,8 +89,8 @@ func TestLoadRefused(t *testing.T) {
 		{"max repack sign", planJSON(`,"prune_max_repack":"-5G"`), "prune_max_repack"},
 		{"keep_all with count", planJSON(`,"retention":{"keep_all":true,"daily":3}`), "keep_all"},
 		{"duplicate ids", `{"version":1,"plans":[` +
-			`{"id":"docs","repository":"r","sources":["/volume1/docs"]},` +
-			`{"id":"docs","repository":"r","sources":["/volume1/docs"]}]}`, "docs"},
+			`{"id":"docs","name":"Documents","repository":"r","sources":["/volume1/docs"]},` +
+			`{"id":"docs","name":"Documents","repository":"r","sources":["/volume1/docs"]}]}`, "docs"},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -260,6 +260,41 @@ func TestSourcesStoredClean(t *testing.T) {
 		}
 		if got := c.Plans[0].Sources[0]; got != want {
 			t.Errorf("%q loaded as %q, want %q", src, got, want)
+		}
+	}
+}
+
+func TestPlanFormRules(t *testing.T) {
+	fakeOwner(t, 0)
+	cases := []struct {
+		name, extra, field string
+	}{
+		{"name empty", `,"name":""`, "name"},
+		{"name control", `,"name":"a\nb"`, "name"},
+		{"name too long", `,"name":"` + strings.Repeat("a", 65) + `"`, "name"},
+		{"max repack injection", `,"prune_max_repack":"50G; reboot"`, "prune_max_repack"},
+		{"check subset junk", `,"check_subset":"all"`, "check_subset"},
+		{"source control", `,"sources":["/volume1/docs\u0001"]`, "sources"},
+		{"exclude control", `,"excludes":["a\nb"]`, "excludes"},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			// a repeated member overrides the earlier one in encoding/json
+			body := planJSON(tc.extra)
+			_, err := Load(writeFile(t, 0o600, body))
+			var fe *FieldError
+			if !errors.Is(err, ErrRefused) || !errors.As(err, &fe) || fe.Field != tc.field {
+				t.Fatalf("want a FieldError for %q wrapping ErrRefused, got %v", tc.field, err)
+			}
+		})
+	}
+}
+
+func TestCheckSubsetAccepted(t *testing.T) {
+	fakeOwner(t, 0)
+	for _, v := range []string{"", "5%", "2.5%", "1/10", "2G", "500k"} {
+		if _, err := Load(writeFile(t, 0o600, planJSON(`,"check_subset":"`+v+`"`))); err != nil {
+			t.Errorf("check_subset %q: %v", v, err)
 		}
 	}
 }

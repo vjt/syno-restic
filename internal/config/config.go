@@ -1,0 +1,200 @@
+// Package config loads, validates and refuses the engine's config.json.
+//
+// Every error this package returns wraps ErrRefused: the caller maps it to
+// exit code 2 (refused before any work).
+package config
+
+import (
+	"bytes"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"os"
+	"path/filepath"
+	"regexp"
+	"strings"
+	"syscall"
+)
+
+// ErrRefused is wrapped by every error returned from this package.
+var ErrRefused = errors.New("refused")
+
+// Config is the parsed config.json.
+type Config struct {
+	Version int    `json:"version"`
+	Plans   []Plan `json:"plans"`
+}
+
+// Plan describes one backup plan.
+type Plan struct {
+	ID             string    `json:"id"`
+	Repository     string    `json:"repository"`
+	Sources        []string  `json:"sources"`
+	Excludes       []string  `json:"excludes"`
+	Retention      Retention `json:"retention"`
+	UploadLimitKiB int       `json:"upload_limit_kib"`
+	PruneMaxRepack string    `json:"prune_max_repack"`
+	DSMConfig      bool      `json:"dsm_config"`
+	Postgres       bool      `json:"postgres"`
+	CheckSubset    string    `json:"check_subset"`
+}
+
+// Retention holds restic keep counts. Zero means "not kept", -1 unlimited.
+type Retention struct {
+	Daily   int  `json:"daily"`
+	Weekly  int  `json:"weekly"`
+	Monthly int  `json:"monthly"`
+	Yearly  int  `json:"yearly"`
+	KeepAll bool `json:"keep_all"`
+}
+
+// statOwner returns the owning uid of a file; tests replace it.
+var statOwner = func(fi os.FileInfo) (uint32, bool) {
+	st, ok := fi.Sys().(*syscall.Stat_t)
+	if !ok {
+		return 0, false
+	}
+	return st.Uid, true
+}
+
+var (
+	planIDRe = regexp.MustCompile(`^[a-z0-9-]{1,32}$`)
+	volumeRe = regexp.MustCompile(`^volume[0-9]+$`)
+)
+
+func refuse(format string, args ...any) error {
+	return fmt.Errorf("%w: "+format, append([]any{ErrRefused}, args...)...)
+}
+
+// CheckSecret refuses a file not owned by uid 0 or writable by group/world.
+func CheckSecret(path string) error {
+	fi, err := os.Stat(path)
+	if err != nil {
+		return refuse("%s: %v", path, err)
+	}
+	uid, ok := statOwner(fi)
+	if !ok {
+		return refuse("%s: cannot determine owner", path)
+	}
+	if uid != 0 {
+		return refuse("%s: owned by uid %d, must be root", path, uid)
+	}
+	if fi.Mode().Perm()&0o022 != 0 {
+		return refuse("%s: mode %04o is group or world writable", path, fi.Mode().Perm())
+	}
+	return nil
+}
+
+// Load checks the file's ownership and mode, parses it strictly and validates it.
+func Load(path string) (*Config, error) {
+	if err := CheckSecret(path); err != nil {
+		return nil, err
+	}
+	data, err := os.ReadFile(path)
+	if err != nil {
+		return nil, refuse("%s: %v", path, err)
+	}
+	dec := json.NewDecoder(bytes.NewReader(data))
+	dec.DisallowUnknownFields()
+	var c Config
+	if err := dec.Decode(&c); err != nil {
+		return nil, refuse("%s: %v", path, err)
+	}
+	if _, err := dec.Token(); err != io.EOF {
+		return nil, refuse("%s: trailing data after the config object", path)
+	}
+	if err := c.Validate(); err != nil {
+		return nil, err
+	}
+	return &c, nil
+}
+
+// Plan returns the plan with the given id.
+func (c *Config) Plan(id string) (*Plan, error) {
+	for i := range c.Plans {
+		if c.Plans[i].ID == id {
+			return &c.Plans[i], nil
+		}
+	}
+	return nil, refuse("plan %q: not in the config", id)
+}
+
+// Validate refuses a config the engine must not act on.
+func (c *Config) Validate() error {
+	if c.Version != 1 {
+		return refuse("version %d: only version 1 is supported", c.Version)
+	}
+	seen := map[string]bool{}
+	for i := range c.Plans {
+		p := &c.Plans[i]
+		if err := p.validate(); err != nil {
+			return err
+		}
+		if seen[p.ID] {
+			return refuse("plan %q: duplicate plan id", p.ID)
+		}
+		seen[p.ID] = true
+	}
+	return nil
+}
+
+func (p *Plan) validate() error {
+	if !planIDRe.MatchString(p.ID) {
+		return refuse("plan id %q: must match [a-z0-9-]{1,32}", p.ID)
+	}
+	if p.Repository == "" {
+		return refuse("plan %q: repository is empty", p.ID)
+	}
+	if len(p.Sources) == 0 {
+		return refuse("plan %q: sources is empty", p.ID)
+	}
+	for _, s := range p.Sources {
+		if err := checkSource(s); err != nil {
+			return refuse("plan %q: source %q: %v", p.ID, s, err)
+		}
+	}
+	for _, e := range p.Excludes {
+		if e == "" {
+			return refuse("plan %q: empty exclude pattern", p.ID)
+		}
+	}
+	if p.UploadLimitKiB < 0 {
+		return refuse("plan %q: upload_limit_kib %d is negative", p.ID, p.UploadLimitKiB)
+	}
+	r := p.Retention
+	for name, n := range map[string]int{"daily": r.Daily, "weekly": r.Weekly, "monthly": r.Monthly, "yearly": r.Yearly} {
+		if n < -1 {
+			return refuse("plan %q: retention.%s %d is below -1", p.ID, name, n)
+		}
+		if r.KeepAll && n != 0 {
+			return refuse("plan %q: retention.keep_all is ambiguous with retention.%s %d", p.ID, name, n)
+		}
+	}
+	return nil
+}
+
+// checkSource accepts a path under a shared folder (/volumeN/<share>, share
+// not starting with @ or #) or under /volumeN/@appconf, @appdata, @apphome.
+// The package's own data under those app dirs is refused.
+func checkSource(src string) error {
+	clean := filepath.Clean(src)
+	if !filepath.IsAbs(clean) {
+		return errors.New("not an absolute path")
+	}
+	parts := strings.Split(clean, "/") // "", "volumeN", share, ...
+	if len(parts) < 3 || !volumeRe.MatchString(parts[1]) {
+		return errors.New("not under a /volumeN shared folder or app directory")
+	}
+	switch share := parts[2]; share {
+	case "@appconf", "@appdata", "@apphome":
+		if len(parts) > 3 && parts[3] == "syno-restic" {
+			return errors.New("the package's own data cannot be a source")
+		}
+	default:
+		if strings.HasPrefix(share, "@") || strings.HasPrefix(share, "#") {
+			return errors.New("not a shared folder")
+		}
+	}
+	return nil
+}

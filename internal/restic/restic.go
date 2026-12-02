@@ -1,0 +1,244 @@
+// Package restic drives the restic binary as a subprocess.
+package restic
+
+import (
+	"bufio"
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"os"
+	"os/exec"
+	"strconv"
+	"sync"
+
+	"github.com/vjt/syno-restic/internal/config"
+)
+
+// Restic is a configured restic invocation: binary, repository and secrets.
+type Restic struct {
+	Bin, Rclone, Repo, PasswordFile, RcloneConfig, CacheDir string
+	// Log receives restic's stderr and any stdout line that is not JSON.
+	Log io.Writer
+}
+
+// Summary is the outcome of a backup, with restic's summary message keys.
+type Summary struct {
+	SnapshotID      string   `json:"snapshot_id"`
+	FilesNew        int      `json:"files_new"`
+	FilesChanged    int      `json:"files_changed"`
+	FilesUnmodified int      `json:"files_unmodified"`
+	DataAdded       int64    `json:"data_added"`
+	TotalBytes      int64    `json:"total_bytes_processed"`
+	Duration        float64  `json:"total_duration"`
+	Errors          []string `json:"errors"`
+	ExitCode        int      `json:"exit_code"`
+}
+
+// fixedExcludes are never backed up; restic has no brace syntax, so each
+// alternative is its own pattern.
+var fixedExcludes = []string{
+	"@eaDir", "#recycle", "#snapshot", "@tmp",
+	"/volume*/@appconf/syno-restic",
+	"/volume*/@appdata/syno-restic",
+	"/volume*/@apphome/syno-restic",
+}
+
+// syncWriter serializes writes: stderr and stdout lines share Log.
+type syncWriter struct {
+	mu sync.Mutex
+	w  io.Writer
+}
+
+func (s *syncWriter) Write(p []byte) (int, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.w.Write(p)
+}
+
+func (r *Restic) log() io.Writer {
+	if r.Log == nil {
+		return io.Discard
+	}
+	return r.Log
+}
+
+func (r *Restic) command(ctx context.Context, args ...string) *exec.Cmd {
+	full := []string{
+		"-r", r.Repo,
+		"--password-file", r.PasswordFile,
+		"--cache-dir", r.CacheDir,
+		"-o", "rclone.program=" + r.Rclone,
+	}
+	cmd := exec.CommandContext(ctx, r.Bin, append(full, args...)...)
+	cmd.Env = append(os.Environ(),
+		"RCLONE_CONFIG="+r.RcloneConfig,
+		"RCLONE_DRIVE_STOP_ON_UPLOAD_LIMIT=true",
+	)
+	return cmd
+}
+
+func limitArgs(plan *config.Plan) []string {
+	if plan.UploadLimitKiB == 0 {
+		return nil
+	}
+	return []string{"--limit-upload", strconv.Itoa(plan.UploadLimitKiB)}
+}
+
+func pruneArgs(plan *config.Plan) []string {
+	args := []string{}
+	if plan.PruneMaxRepack != "" {
+		args = append(args, "--max-repack-size", plan.PruneMaxRepack)
+	}
+	return append(args, limitArgs(plan)...)
+}
+
+// message carries the fields of restic's JSON lines this package reads.
+type message struct {
+	MessageType string `json:"message_type"`
+	Error       struct {
+		Message string `json:"message"`
+	} `json:"error"`
+	Item string `json:"item"`
+	Summary
+}
+
+// Backup runs `restic backup --json` for the plan's sources plus extra, calling
+// onStatus (if not nil) on every status line. Exit 0 or 3 with a summary
+// returns it with a nil error; any other outcome returns the partial summary
+// and an error naming the exit code.
+func (r *Restic) Backup(ctx context.Context, plan *config.Plan, extra []string, onStatus func()) (*Summary, error) {
+	args := []string{"backup", "--json", "--tag", "plan:" + plan.ID}
+	for _, e := range fixedExcludes {
+		args = append(args, "--exclude", e)
+	}
+	for _, e := range plan.Excludes {
+		args = append(args, "--exclude", e)
+	}
+	args = append(args, limitArgs(plan)...)
+	args = append(args, plan.Sources...)
+	args = append(args, extra...)
+
+	log := &syncWriter{w: r.log()}
+	cmd := r.command(ctx, args...)
+	cmd.Stderr = log
+	out, err := cmd.StdoutPipe()
+	if err != nil {
+		return nil, fmt.Errorf("restic backup: %w", err)
+	}
+	if err := cmd.Start(); err != nil {
+		return nil, fmt.Errorf("restic backup: %w", err)
+	}
+
+	sum := &Summary{}
+	gotSummary := false
+	sc := bufio.NewScanner(out)
+	sc.Buffer(make([]byte, 64*1024), 16*1024*1024)
+	for sc.Scan() {
+		line := sc.Bytes()
+		var m message
+		if json.Unmarshal(line, &m) != nil || m.MessageType == "" {
+			fmt.Fprintf(log, "%s\n", line)
+			continue
+		}
+		switch m.MessageType {
+		case "status":
+			if onStatus != nil {
+				onStatus()
+			}
+		case "error":
+			if m.Item != "" {
+				sum.Errors = append(sum.Errors, m.Item+": "+m.Error.Message)
+			} else {
+				sum.Errors = append(sum.Errors, m.Error.Message)
+			}
+		case "summary":
+			errs := sum.Errors
+			*sum = m.Summary
+			sum.Errors = errs
+			gotSummary = true
+		}
+	}
+	io.Copy(io.Discard, out) // a line over the buffer must not wedge restic on a full pipe
+	waitErr := cmd.Wait()
+
+	sum.ExitCode = exitCode(waitErr)
+	if (sum.ExitCode == 0 || sum.ExitCode == 3) && gotSummary {
+		return sum, nil
+	}
+	cause := ""
+	switch {
+	case ctx.Err() != nil:
+		cause = ": " + ctx.Err().Error()
+	case sum.ExitCode == 0 || sum.ExitCode == 3:
+		cause = ": no summary"
+	}
+	return sum, fmt.Errorf("restic backup: exit code %d%s", sum.ExitCode, cause)
+}
+
+// exitCode is the process exit status, or -1 if it did not exit normally.
+func exitCode(err error) int {
+	if err == nil {
+		return 0
+	}
+	var ee *exec.ExitError
+	if errors.As(err, &ee) {
+		return ee.ExitCode()
+	}
+	return -1
+}
+
+// run executes a subcommand with stdout and stderr to Log.
+func (r *Restic) run(ctx context.Context, name string, args ...string) error {
+	log := &syncWriter{w: r.log()}
+	cmd := r.command(ctx, append([]string{name}, args...)...)
+	cmd.Stdout = log
+	cmd.Stderr = log
+	if err := cmd.Run(); err != nil {
+		return fmt.Errorf("restic %s: exit code %d: %w", name, exitCode(err), err)
+	}
+	return nil
+}
+
+// Forget applies the plan's retention to the snapshots of host tagged with
+// the plan, and prunes. It does nothing for a keep-all plan.
+func (r *Restic) Forget(ctx context.Context, plan *config.Plan, host string) error {
+	if plan.Retention.KeepAll {
+		return nil
+	}
+	args := []string{"--host", host, "--tag", "plan:" + plan.ID}
+	for _, k := range []struct {
+		kind string
+		n    int
+	}{
+		{"daily", plan.Retention.Daily},
+		{"weekly", plan.Retention.Weekly},
+		{"monthly", plan.Retention.Monthly},
+		{"yearly", plan.Retention.Yearly},
+	} {
+		switch {
+		case k.n == -1:
+			args = append(args, "--keep-"+k.kind, "unlimited")
+		case k.n != 0:
+			args = append(args, "--keep-"+k.kind, strconv.Itoa(k.n))
+		}
+	}
+	args = append(args, "--prune")
+	args = append(args, pruneArgs(plan)...)
+	return r.run(ctx, "forget", args...)
+}
+
+// Prune runs `restic prune`, repacking at most the plan's cap.
+func (r *Restic) Prune(ctx context.Context, plan *config.Plan) error {
+	return r.run(ctx, "prune", pruneArgs(plan)...)
+}
+
+// Check runs `restic check`, reading a subset of the data if subset is set.
+func (r *Restic) Check(ctx context.Context, subset string) error {
+	var args []string
+	if subset != "" {
+		args = append(args, "--read-data-subset", subset)
+	}
+	return r.run(ctx, "check", args...)
+}

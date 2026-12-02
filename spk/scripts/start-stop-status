@@ -1,6 +1,8 @@
 #!/bin/sh
-# No daemon (startable="no").
+# No daemon (startable="no"). start makes the package's var dir 0700, as postinst does, for packages installed
+# before postinst did.
 case "$1" in
-  start|stop|status|log) exit 0 ;;
+  start) chmod 0700 "${SYNOPKG_PKGVAR:?}" ;;
+  stop|status|log) exit 0 ;;
   *) exit 1 ;;
 esac

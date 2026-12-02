@@ -93,7 +93,14 @@ test("parseCommand refuses anything but the one-line command", () => {
 test("readPlanTasks: the plan tasks of list v3, each script read again with get v4", async () => {
   const { tasks, calls } = await listedTasks();
   assert.deepEqual(tasks, [
-    { id: 6, name: "syno-restic: Documents", enable: true, nextRun: "2026-12-03 03:00", script: command, stored: command },
+    {
+      id: 6,
+      name: "syno-restic: Documents",
+      enable: true,
+      nextRun: "2026-12-03 03:00",
+      script: command,
+      stored: command,
+    },
   ]);
   assert.deepEqual(
     calls.map((c) => [c.form.get("method"), c.form.get("id")]),
@@ -196,7 +203,8 @@ test("matchPlans ignores a task for an unknown plan and a task that runs no plan
 
 test("matchPlans gives every plan its own entry", () => {
   const photo = `${engine} run backup photo --sha256 ${B}`;
-  const states = matchPlans([entry("docs", A), entry("photo", B), entry("music", A)], [task(6, command), task(7, photo)]);
+  const plans = [entry("docs", A), entry("photo", B), entry("music", A)];
+  const states = matchPlans(plans, [task(6, command), task(7, photo)]);
   assert.deepEqual(
     [...states].map(([id, m]) => [id, m.task?.id ?? null, m.state]),
     [

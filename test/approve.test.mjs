@@ -122,7 +122,8 @@ test("two approvals in a row ask the password twice", async () => {
 });
 
 test("approve refuses a command it cannot write before asking the password", async () => {
-  for (const changed of [{ stateDir: "/tmp/x" }, { plan: { ...plan, sha256: "" } }, { schedule: { ...daily, days: [] } }]) {
+  const unwritable = [{ stateDir: "/tmp/x" }, { plan: { ...plan, sha256: "" } }, { schedule: { ...daily, days: [] } }];
+  for (const changed of unwritable) {
     const { dsm, trace } = fakeDsm();
     const askPassword = passwords("pw");
     await assert.rejects(approve({ ...base, ...changed, dsm, task: null, askPassword }), Error);

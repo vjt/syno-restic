@@ -224,3 +224,12 @@ func TestReadConfErrors(t *testing.T) {
 		t.Error("missing file: no error")
 	}
 }
+
+func TestValidName(t *testing.T) {
+	for name, want := range map[string]bool{"offsite": true, "a": true, "my-drive2": true, "My Drive": false, "": false,
+		"-a": false, "a-": false, "../x": false, strings.Repeat("a", 33): false} {
+		if got := ValidName(name); got != want {
+			t.Errorf("ValidName(%q) = %v", name, got)
+		}
+	}
+}

@@ -21,6 +21,9 @@ const maxValue = 16 * 1024
 
 var nameRE = regexp.MustCompile(`^[a-z0-9](?:[a-z0-9-]{0,30}[a-z0-9])?$`)
 
+// ValidName reports whether s may name a remote (and so a conf file).
+func ValidName(s string) bool { return nameRE.MatchString(s) }
+
 // Remote is one rclone remote: a name, a type (drive or sftp) and its options.
 type Remote struct {
 	Name    string            `json:"name"`

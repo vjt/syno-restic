@@ -348,3 +348,52 @@ These override the sections above where they disagree.
 5. **Packages**: `x86_64` installs; `armv8` built but never installed.
 6. Thrown away: the probe page, `api?sleep=N`, the probe fields of `api`. Kept: the skeleton, `tools/`, CI,
    `authenticate.cgi` + `/etc/group` check.
+
+### Milestone 2 measurements (Task 9, 2026-12-02)
+
+Package 0.2.0 (`x86_64`, the CI artifact of milestone 2a's head) installed with `synopkg install`, one temporary
+local administrator and one temporary plain user (no 2-step verification), both logged in with `SYNO.API.Auth`
+`login` v6 from another machine. The state dir's `bin/` listing was identical before the install and after the
+uninstall.
+
+- **The gate** (`api.cgi?method=status`, every reply HTTP 200): (a) no cookie → 105, also with the admin's token
+  and no cookie; (b) admin's cookie, no `X-SYNO-TOKEN` → 105; (c) admin's cookie, wrong token → 105; (d) the plain
+  user's cookie and its own valid token → 105; (e) admin's cookie and token, `GET` → 105; (f) the same, `POST` with
+  `Content-Type: text/plain` → 105; (g) the same, `POST` JSON → success, `user` = the admin, `state_dir`
+  `/volume1/@syno-restic`, the three engine digests `""` (milestone 1's state dir is 0700 and has no
+  `SHA256SUMS`). `find /var/packages/syno-restic/var/ -newer <mark>` after (a)-(f), and again after (g): nothing.
+  Review finding 6 is closed: a non-admin's valid session is refused.
+- The admin logged in with the user name in other casing: `authenticate.cgi` prints the canonical lower-case name
+  and the gate lets it through. After logout the same cookie and token get 105.
+- **Replies cut at the HTTP layer.** Whenever the CGI answers without reading a request body it was sent (every 105
+  above, 103 for an unknown method, 101 for a body over 1 MiB) the JSON arrives but the response does not end:
+  HTTP/2 resets the stream (`INTERNAL_ERROR`) instead of closing it, HTTP/1.1 sends a chunked reply without its
+  last chunk. An empty body, or a body the CGI has read (`[1]` → 101 after the gate), ends cleanly. Not measured
+  in a browser; a `fetch` there may report a network error instead of the 105 the page retries on (Review Focus 1).
+- **DSM's «Enable CSRF protection»** reads on (`SYNO.Core.Security.DSM` `get`: `enable_csrf_protection: true`) and
+  was left untouched (owner's answer to question 3). The gate does not rest on it: (b) and (c) are refused because
+  `authenticate.cgi` wants the cookie and a valid token, and the gate itself refuses anything but a `POST` with
+  `Content-Type: application/json` and a non-empty `X-SYNO-TOKEN`, which a cross-site page cannot send without a
+  preflight (Decision 8 of milestone 2's plan). Switching it off would expose every DSM API of a NAS in use to
+  forged requests for the length of the test, to learn how DSM behaves, not the package: what `authenticate.cgi`
+  accepts with the option off stays unmeasured.
+- **The package user's files**: DSM creates `var/` (`/volume1/@appdata/syno-restic`) 0755; the CGI's `remotes/` is
+  0700 and `remotes/<name>.conf` 0600, both the package user's uid. `destinations.list` returns `host`, `port`,
+  `user`, never `key_pem`. `packages.list` listed 19 packages, 57 directories, every one a directory to root; the
+  packages left out are DSM's own (their links point under `/usr/local/packages` and `/usr/syno/etc`) and ours.
+- **Root tasks** («syno-restic: recon», created disabled from a root shell, the contract's daily schedule, no
+  notification): `list` v3 shows a 160-character one-line script whole after `Run: `; `run` v2 from the admin's
+  session starts the disabled two-line task and both of its files appeared within a second; the two-line script is
+  accepted and `get` returns it with its newline, but in `list`'s `action` the newline is a space. No fallback of
+  the plan is needed: plan tasks are read from `list` (one line each), one-off tasks stay disabled, the engine
+  approval script stays multi-line. Also measured: DSM replaces `schedule.date` with the creation day, and
+  `repeat_hour_store_config` / `repeat_min_store_config` come back `null` on tasks created through the API.
+- **File Station** (`docs/dsm-api.md`, fixtures in `test/fixtures/dsm/`): the admin's session and a root shell
+  return the same shapes but not the same shares (17 against 14): the page lists with the admin's session.
+  `list_share` includes `home`, an alias of the caller's own folder inside `homes`.
+- **Uninstall**: `synopkg uninstall` removed `/var/packages/syno-restic`, `@appstore`, `@apptemp` and the
+  `3rdparty` link, and kept `@appconf`, `@appdata`, `@apphome`, `@appshare` and the package user (three of those
+  directories date from the spike's installs of 2026-12-01). The `var/remotes/` directory this test created (empty
+  after `destinations.delete`) survived it until removed by hand, so destinations (tokens, keys) and staged bundles
+  (repository passwords) left in `var/` by a package uninstalled this way would stay on disk, readable by the
+  package user. DSM's own uninstall dialog was not tried.

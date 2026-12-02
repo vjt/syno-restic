@@ -5,8 +5,6 @@ package api
 import (
 	"bytes"
 	"context"
-	"crypto/sha256"
-	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -169,27 +167,38 @@ func reply(w io.Writer, data any, err error) {
 }
 
 // status says what is installed: the version, who is asking, where the state dir is, and the digest of each
-// engine binary there ("" when unreadable), which is how the page knows whether the engine is current.
+// engine binary as recorded in <StateDir>/bin/SHA256SUMS (written by the install script; "" for a binary with
+// no valid line), which is how the page knows whether the engine is current. The binaries are never opened.
 func status(ctx context.Context, s *Server, _ json.RawMessage) (any, error) {
-	engine := map[string]string{}
-	for _, f := range []string{"syno-restic", "restic", "rclone"} {
-		engine[f] = ""
-		if s.StateDir != "" {
-			engine[f] = digest(filepath.Join(s.StateDir, "bin", f))
+	engine := map[string]string{"syno-restic": "", "restic": "", "rclone": ""}
+	if s.StateDir != "" {
+		for name, sum := range readManifest(filepath.Join(s.StateDir, "bin", "SHA256SUMS")) {
+			engine[name] = sum
 		}
 	}
 	return map[string]any{"version": s.Version, "user": User(ctx), "state_dir": s.StateDir, "engine": engine}, nil
 }
 
-func digest(path string) string {
+const maxManifest = 4 << 10
+
+var manifestRe = regexp.MustCompile(`^([0-9a-f]{64})  (syno-restic|restic|rclone)$`)
+
+// readManifest parses the manifest; a missing, unreadable or over-4 KiB file yields nothing.
+func readManifest(path string) map[string]string {
 	f, err := os.Open(path)
 	if err != nil {
-		return ""
+		return nil
 	}
 	defer f.Close()
-	h := sha256.New()
-	if _, err := io.Copy(h, f); err != nil {
-		return ""
+	b, err := io.ReadAll(io.LimitReader(f, maxManifest+1))
+	if err != nil || len(b) > maxManifest {
+		return nil
 	}
-	return hex.EncodeToString(h.Sum(nil))
+	out := map[string]string{}
+	for _, line := range strings.Split(string(b), "\n") {
+		if m := manifestRe.FindStringSubmatch(line); m != nil {
+			out[m[2]] = m[1]
+		}
+	}
+	return out
 }

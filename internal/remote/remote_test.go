@@ -79,6 +79,11 @@ func TestValidate(t *testing.T) {
 		{"name with space", &Remote{Name: "My Drive", Type: d.Type, Options: d.Options}, "name"},
 		{"name empty", &Remote{Name: "", Type: d.Type, Options: d.Options}, "name"},
 		{"name too long", &Remote{Name: strings.Repeat("a", 33), Type: d.Type, Options: d.Options}, "name"},
+		{"name leading dash", &Remote{Name: "-x", Type: d.Type, Options: d.Options}, "name"},
+		{"name trailing dash", &Remote{Name: "x-", Type: d.Type, Options: d.Options}, "name"},
+		{"name one char", &Remote{Name: "a", Type: d.Type, Options: d.Options}, ""},
+		{"name inner dash", &Remote{Name: "a-b", Type: d.Type, Options: d.Options}, ""},
+		{"name 32 chars", &Remote{Name: strings.Repeat("a", 32), Type: d.Type, Options: d.Options}, ""},
 		{"name upper", &Remote{Name: "Off", Type: d.Type, Options: d.Options}, "name"},
 	}
 	for _, c := range cases {

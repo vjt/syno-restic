@@ -29,15 +29,15 @@ func (s *Server) restic(dest, path, password string) *restic.Restic {
 	}
 }
 
-type repoParams struct {
+type repoCall struct {
 	Destination string `json:"destination"`
 	Path        string `json:"path"`
 	Password    string `json:"password"`
 }
 
 // readRepoParams decodes and checks a repository call: the destination must exist, the path be usable.
-func (s *Server) readRepoParams(params json.RawMessage) (*repoParams, error) {
-	var p repoParams
+func (s *Server) readRepoParams(params json.RawMessage) (*repoCall, error) {
+	var p repoCall
 	if err := decode(params, &p); err != nil {
 		return nil, err
 	}

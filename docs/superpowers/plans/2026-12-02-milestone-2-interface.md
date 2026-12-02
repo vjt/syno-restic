@@ -128,7 +128,9 @@ which overrides the rest); review `docs/superpowers/reviews/2026-12-01-milestone
 - The CGI does nothing before the gate passes: no file read or written, no body read, no subprocess but
   `authenticate.cgi`. Every refusal there is `{"success":false,"error":{"code":105}}`.
 - Secrets (repository password, `client_secret`, `token`, `pass`, `key_pem`) never appear in an API reply other
-  than `kit`, in an error's `detail`, in a log line, or in a process's arguments.
+  than `kit`, in an error's `detail`, in a log line, or in a process's arguments. One exception:
+  `destinations.authorize` returns the `client_secret` the admin just sent, base64 inside the `rclone authorize`
+  command they run on their own computer (rclone needs it there); it is never stored or logged on the way.
 - Files the CGI writes: mode 0600 in directories 0700, written to a temporary name in the same directory and
   renamed.
 - Exit codes of `run` as milestone 1: 0, 2 = refused before any work (now also: bundle not the approved one,
@@ -300,7 +302,8 @@ As `get` returns it: the same plus `"version":4`, `"repeat_hour_store_config":[1
 **Interfaces:**
 - Produces:
   - `type Remote struct { Name string; Type string; Options map[string]string }` (JSON `name`, `type`, `options`)
-  - `(*Remote).Validate() error` — name `^[a-z0-9-]{1,32}$` and the allowlist above
+  - `(*Remote).Validate() error` — name `^[a-z0-9](?:[a-z0-9-]{0,30}[a-z0-9])?$` (no leading or trailing `-`:
+    rclone refuses those, and restic passes the name to rclone's argv) and the allowlist above
   - `(*Remote).Approved() *Remote` — a copy with only allowlisted options (what a bundle carries)
   - `(*Remote).Public() map[string]string` — `host`, `port`, `user`, `client_id`, `scope`, `team_drive` only
   - `ReadConf(path string) (*Remote, error)` — exactly one `[section]`, `key = value` lines, every key kept

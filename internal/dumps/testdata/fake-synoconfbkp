@@ -1,0 +1,5 @@
+#!/bin/sh
+# Test double for synoconfbkp: like the real one it refuses to overwrite.
+[ "$1" = export ] && [ "$2" = --filepath ] || { echo "bad args: $*" >&2; exit 2; }
+[ -e "$3" ] && { echo "target exists" >&2; exit 1; }
+echo "dss-export" > "$3"

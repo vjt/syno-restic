@@ -1,0 +1,4 @@
+#!/bin/sh
+# Test double for su: only the pg_dumpall invocation is accepted.
+[ "$*" = "-s /bin/sh postgres -c pg_dumpall" ] || { echo "bad args: $*" >&2; exit 2; }
+echo "-- pg dump"

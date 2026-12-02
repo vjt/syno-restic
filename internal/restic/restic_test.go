@@ -1,0 +1,286 @@
+package restic
+
+import (
+	"bytes"
+	"context"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	"github.com/vjt/syno-restic/internal/config"
+)
+
+func plan() *config.Plan {
+	return &config.Plan{
+		ID:             "p1",
+		Sources:        []string{"/volume1/docs"},
+		Excludes:       []string{"*.tmp"},
+		UploadLimitKiB: 8000,
+		PruneMaxRepack: "50G",
+		Retention:      config.Retention{Daily: 28, Weekly: 52, Monthly: -1},
+	}
+}
+
+// fake returns a Restic running testdata/fake-restic, the file its argv goes
+// to, and a Log buffer. script is the fake's stdout.
+func fake(t *testing.T, script string, exit string, stderr string) (*Restic, string, *bytes.Buffer) {
+	t.Helper()
+	dir := t.TempDir()
+	args := filepath.Join(dir, "args")
+	sc := filepath.Join(dir, "script")
+	if err := os.WriteFile(sc, []byte(script), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("FAKE_RESTIC_ARGS", args)
+	t.Setenv("FAKE_RESTIC_SCRIPT", sc)
+	t.Setenv("FAKE_RESTIC_EXIT", exit)
+	t.Setenv("FAKE_RESTIC_STDERR", stderr)
+	bin, err := filepath.Abs("testdata/fake-restic")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var log bytes.Buffer
+	return &Restic{
+		Bin: bin, Rclone: "/nonexistent/rclone", Repo: "rclone:gd:repo",
+		PasswordFile: "/root/etc/p1/password", RcloneConfig: "/root/etc/rclone.conf",
+		CacheDir: "/root/cache", Log: &log,
+	}, args, &log
+}
+
+func argv(t *testing.T, path string) []string {
+	t.Helper()
+	b, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return strings.Split(strings.TrimSuffix(string(b), "\n"), "\n")
+}
+
+// hasSeq reports whether args contains want as consecutive elements.
+func hasSeq(args []string, want ...string) bool {
+	for i := 0; i+len(want) <= len(args); i++ {
+		ok := true
+		for j := range want {
+			if args[i+j] != want[j] {
+				ok = false
+				break
+			}
+		}
+		if ok {
+			return true
+		}
+	}
+	return false
+}
+
+const okScript = `{"message_type":"status","percent_done":0.1}
+{"message_type":"status","percent_done":0.5}
+not json at all
+{"message_type":"summary","files_new":3,"files_changed":2,"files_unmodified":10,"data_added":1234,"total_bytes_processed":99999,"total_duration":1.5,"snapshot_id":"abc123"}
+`
+
+func TestBackupOK(t *testing.T) {
+	r, argsFile, log := fake(t, okScript, "0", "restic says hi")
+	status := 0
+	sum, err := r.Backup(context.Background(), plan(), []string{"/root/dumps/p1"}, func() { status++ })
+	if err != nil {
+		t.Fatal(err)
+	}
+	if status != 2 {
+		t.Errorf("onStatus called %d times, want 2", status)
+	}
+	want := Summary{SnapshotID: "abc123", FilesNew: 3, FilesChanged: 2, FilesUnmodified: 10,
+		DataAdded: 1234, TotalBytes: 99999, Duration: 1.5}
+	if sum.SnapshotID != want.SnapshotID || sum.FilesNew != 3 || sum.FilesChanged != 2 || sum.FilesUnmodified != 10 ||
+		sum.DataAdded != 1234 || sum.TotalBytes != 99999 || sum.Duration != 1.5 || sum.ExitCode != 0 || len(sum.Errors) != 0 {
+		t.Errorf("summary = %+v, want %+v", sum, want)
+	}
+	if !strings.Contains(log.String(), "not json at all") || !strings.Contains(log.String(), "restic says hi") {
+		t.Errorf("log = %q: want the non-JSON stdout line and stderr", log.String())
+	}
+
+	args := argv(t, argsFile)
+	for _, w := range [][]string{
+		{"-r", "rclone:gd:repo"}, {"--password-file", "/root/etc/p1/password"}, {"--cache-dir", "/root/cache"},
+		{"-o", "rclone.program=/nonexistent/rclone"},
+		{"backup", "--json"}, {"--tag", "plan:p1"}, {"--limit-upload", "8000"},
+		{"--exclude", "@eaDir"}, {"--exclude", "#recycle"}, {"--exclude", "#snapshot"}, {"--exclude", "@tmp"},
+		{"--exclude", "/volume*/@appconf/syno-restic"}, {"--exclude", "/volume*/@appdata/syno-restic"},
+		{"--exclude", "/volume*/@apphome/syno-restic"}, {"--exclude", "*.tmp"},
+		{"/volume1/docs", "/root/dumps/p1"},
+	} {
+		if !hasSeq(args, w...) {
+			t.Errorf("argv %q lacks %q", args, w)
+		}
+	}
+	if args[0] != "-r" {
+		t.Errorf("global flags must come first: %q", args)
+	}
+	env, err := os.ReadFile(argsFile + ".env")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, w := range []string{"RCLONE_DRIVE_STOP_ON_UPLOAD_LIMIT=true", "RCLONE_CONFIG=/root/etc/rclone.conf"} {
+		if !strings.Contains(string(env), w+"\n") {
+			t.Errorf("env lacks %s", w)
+		}
+	}
+}
+
+func TestBackupNoLimitWhenZero(t *testing.T) {
+	r, argsFile, _ := fake(t, okScript, "0", "")
+	p := plan()
+	p.UploadLimitKiB = 0
+	if _, err := r.Backup(context.Background(), p, nil, nil); err != nil {
+		t.Fatal(err)
+	}
+	for _, a := range argv(t, argsFile) {
+		if a == "--limit-upload" {
+			t.Fatal("--limit-upload passed for an unlimited plan")
+		}
+	}
+}
+
+const unreadableScript = `{"message_type":"error","error":{"message":"permission denied"},"during":"archival","item":"/volume1/docs/secret"}
+{"message_type":"summary","files_new":1,"snapshot_id":"def456"}
+`
+
+func TestBackupExit3IsSavedSnapshot(t *testing.T) {
+	r, _, _ := fake(t, unreadableScript, "3", "")
+	sum, err := r.Backup(context.Background(), plan(), nil, nil)
+	if err != nil {
+		t.Fatalf("exit 3 with a summary must not be an error: %v", err)
+	}
+	if sum.ExitCode != 3 || sum.SnapshotID != "def456" {
+		t.Errorf("summary = %+v", sum)
+	}
+	if len(sum.Errors) != 1 || sum.Errors[0] != "/volume1/docs/secret: permission denied" {
+		t.Errorf("errors = %q", sum.Errors)
+	}
+}
+
+func TestBackupExit1IsError(t *testing.T) {
+	r, _, _ := fake(t, `{"message_type":"error","error":{"message":"boom"},"item":"x"}`+"\n", "1", "")
+	sum, err := r.Backup(context.Background(), plan(), nil, nil)
+	if err == nil || !strings.Contains(err.Error(), "exit code 1") {
+		t.Fatalf("err = %v, want one naming exit code 1", err)
+	}
+	if sum == nil || sum.ExitCode != 1 || sum.SnapshotID != "" || len(sum.Errors) != 1 {
+		t.Errorf("partial summary = %+v", sum)
+	}
+}
+
+func TestBackupExit0WithoutSummaryIsError(t *testing.T) {
+	r, _, _ := fake(t, `{"message_type":"status"}`+"\n", "0", "")
+	if _, err := r.Backup(context.Background(), plan(), nil, nil); err == nil {
+		t.Fatal("exit 0 without a summary line must be an error")
+	}
+}
+
+func TestBackupContextCancelled(t *testing.T) {
+	r, _, _ := fake(t, okScript, "0", "")
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	if _, err := r.Backup(ctx, plan(), nil, nil); err == nil {
+		t.Fatal("cancelled context must fail the backup")
+	}
+}
+
+func TestForgetMonthlyUnlimited(t *testing.T) {
+	r, argsFile, _ := fake(t, "", "0", "")
+	if err := r.Forget(context.Background(), plan(), "nas"); err != nil {
+		t.Fatal(err)
+	}
+	args := argv(t, argsFile)
+	for _, w := range [][]string{
+		{"forget", "--host", "nas", "--tag", "plan:p1"},
+		{"--keep-daily", "28"}, {"--keep-weekly", "52"}, {"--keep-monthly", "unlimited"},
+		{"--prune"}, {"--max-repack-size", "50G"}, {"--limit-upload", "8000"},
+	} {
+		if !hasSeq(args, w...) {
+			t.Errorf("argv %q lacks %q", args, w)
+		}
+	}
+	for _, a := range args {
+		if a == "--keep-yearly" {
+			t.Errorf("--keep-yearly passed for yearly 0: %q", args)
+		}
+	}
+}
+
+func TestForgetOmitsEmptyRepack(t *testing.T) {
+	r, argsFile, _ := fake(t, "", "0", "")
+	p := plan()
+	p.PruneMaxRepack = ""
+	if err := r.Forget(context.Background(), p, "nas"); err != nil {
+		t.Fatal(err)
+	}
+	for _, a := range argv(t, argsFile) {
+		if a == "--max-repack-size" {
+			t.Fatal("--max-repack-size passed for an empty prune_max_repack")
+		}
+	}
+}
+
+func TestForgetKeepAllRunsNothing(t *testing.T) {
+	r, argsFile, _ := fake(t, "", "0", "")
+	p := plan()
+	p.Retention = config.Retention{KeepAll: true}
+	if err := r.Forget(context.Background(), p, "nas"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(argsFile); !os.IsNotExist(err) {
+		t.Fatalf("restic was run for a keep-all plan (stat err %v)", err)
+	}
+}
+
+func TestForgetFailureNamesSubcommandAndExit(t *testing.T) {
+	r, _, log := fake(t, "forget output\n", "7", "forget stderr")
+	err := r.Forget(context.Background(), plan(), "nas")
+	if err == nil || !strings.Contains(err.Error(), "forget") || !strings.Contains(err.Error(), "exit code 7") {
+		t.Fatalf("err = %v", err)
+	}
+	if !strings.Contains(log.String(), "forget output") || !strings.Contains(log.String(), "forget stderr") {
+		t.Errorf("log = %q: want stdout and stderr", log.String())
+	}
+}
+
+func TestPrune(t *testing.T) {
+	r, argsFile, _ := fake(t, "", "0", "")
+	if err := r.Prune(context.Background(), plan()); err != nil {
+		t.Fatal(err)
+	}
+	args := argv(t, argsFile)
+	for _, w := range [][]string{{"prune", "--max-repack-size", "50G", "--limit-upload", "8000"}} {
+		if !hasSeq(args, w...) {
+			t.Errorf("argv %q lacks %q", args, w)
+		}
+	}
+}
+
+func TestCheck(t *testing.T) {
+	r, argsFile, _ := fake(t, "", "0", "")
+	if err := r.Check(context.Background(), "5%"); err != nil {
+		t.Fatal(err)
+	}
+	if !hasSeq(argv(t, argsFile), "check", "--read-data-subset", "5%") {
+		t.Errorf("argv = %q", argv(t, argsFile))
+	}
+	if err := r.Check(context.Background(), ""); err != nil {
+		t.Fatal(err)
+	}
+	for _, a := range argv(t, argsFile) {
+		if a == "--read-data-subset" {
+			t.Fatal("--read-data-subset passed for an empty subset")
+		}
+	}
+}
+
+func TestCheckFailure(t *testing.T) {
+	r, _, _ := fake(t, "", "1", "")
+	err := r.Check(context.Background(), "")
+	if err == nil || !strings.Contains(err.Error(), "check") || !strings.Contains(err.Error(), "exit code 1") {
+		t.Fatalf("err = %v", err)
+	}
+}

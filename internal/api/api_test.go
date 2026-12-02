@@ -289,7 +289,7 @@ func TestHandlerErrorAndSuccess(t *testing.T) {
 		t.Fatalf("an unclassified error leaked: %q", out)
 	}
 	e, _, _ = serve(t, s, goodRequest("echo", `{"a": 1}`))
-	if !e.Success || string(e.Data) != `{"got":{"a": 1}}` {
+	if !e.Success || string(e.Data) != `{"got":{"a":1}}` {
 		t.Fatalf("%+v %s", e, e.Data)
 	}
 }

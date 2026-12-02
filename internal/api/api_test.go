@@ -221,13 +221,24 @@ func serveNoLength(t *testing.T, s *Server, r request) (envelope, string, int) {
 	return e, out.String(), body.n
 }
 
-func TestStatus(t *testing.T) {
+const hexA = "2cf24dba5fb0a30e26e83b2ac5b9e29e1b161e5c1fa7425e73043362938b9824"
+
+// statusEngine serves `status` with sums as bin/SHA256SUMS (nil: no file) and returns the engine map.
+func statusEngine(t *testing.T, sums []byte, binaries map[string]string) map[string]string {
+	t.Helper()
 	dir := t.TempDir()
 	if err := os.MkdirAll(filepath.Join(dir, "bin"), 0o755); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(filepath.Join(dir, "bin", "restic"), []byte("hello"), 0o755); err != nil {
-		t.Fatal(err)
+	if sums != nil {
+		if err := os.WriteFile(filepath.Join(dir, "bin", "SHA256SUMS"), sums, 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for n, c := range binaries {
+		if err := os.WriteFile(filepath.Join(dir, "bin", n), []byte(c), 0o755); err != nil {
+			t.Fatal(err)
+		}
 	}
 	s := &Server{Gate: &fakeGate{user: "alice"}, Version: "9.9", StateDir: dir}
 	e, _, _ := serve(t, s, goodRequest("status", "{}"))
@@ -243,14 +254,48 @@ func TestStatus(t *testing.T) {
 	if err := json.Unmarshal(e.Data, &d); err != nil {
 		t.Fatal(err)
 	}
-	const hello = "2cf24dba5fb0a30e26e83b2ac5b9e29e1b161e5c1fa7425e73043362938b9824"
-	if d.Version != "9.9" || d.User != "alice" || d.StateDir != dir {
+	if d.Version != "9.9" || d.User != "alice" || d.StateDir != dir || len(d.Engine) != 3 {
 		t.Fatalf("%+v", d)
 	}
-	want := map[string]string{"syno-restic": "", "restic": hello, "rclone": ""}
-	if len(d.Engine) != 3 || d.Engine["restic"] != hello || d.Engine["rclone"] != "" || d.Engine["syno-restic"] != "" {
-		t.Fatalf("engine %v, want %v", d.Engine, want)
+	return d.Engine
+}
+
+func wantEngine(t *testing.T, got map[string]string, syno, restic, rclone string) {
+	t.Helper()
+	if got["syno-restic"] != syno || got["restic"] != restic || got["rclone"] != rclone {
+		t.Fatalf("engine %v, want %q %q %q", got, syno, restic, rclone)
 	}
+}
+
+func TestStatusReadsManifest(t *testing.T) {
+	wantEngine(t, statusEngine(t, []byte(hexA+"  restic\n"), nil), "", hexA, "")
+}
+
+func TestStatusManifestNeverHashesBinaries(t *testing.T) {
+	wantEngine(t, statusEngine(t, []byte(hexA+"  restic\n"), map[string]string{"restic": "not hello"}), "", hexA, "")
+}
+
+func TestStatusMalformedLines(t *testing.T) {
+	for name, line := range map[string]string{
+		"63 hex":    hexA[:63] + "  restic\n",
+		"upper":     strings.ToUpper(hexA) + "  restic\n",
+		"one space": hexA + " restic\n",
+		"path":      hexA + "  bin/restic\n",
+		"unknown":   hexA + "  other\n",
+	} {
+		t.Run(name, func(t *testing.T) {
+			wantEngine(t, statusEngine(t, []byte(line), nil), "", "", "")
+		})
+	}
+}
+
+func TestStatusNoManifest(t *testing.T) {
+	wantEngine(t, statusEngine(t, nil, nil), "", "", "")
+}
+
+func TestStatusManifestOver4KiB(t *testing.T) {
+	big := hexA + "  restic\n" + strings.Repeat("#", 4096)
+	wantEngine(t, statusEngine(t, []byte(big), nil), "", "", "")
 }
 
 func TestHandlerErrorAndSuccess(t *testing.T) {

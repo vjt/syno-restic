@@ -10,11 +10,14 @@ import (
 	"os"
 	"os/signal"
 	"path/filepath"
+	"regexp"
 	"runtime"
 	"syscall"
 	"time"
 
+	"github.com/vjt/syno-restic/internal/api"
 	"github.com/vjt/syno-restic/internal/config"
+	"github.com/vjt/syno-restic/internal/dsmauth"
 	"github.com/vjt/syno-restic/internal/dumps"
 	"github.com/vjt/syno-restic/internal/restic"
 	runner "github.com/vjt/syno-restic/internal/run"
@@ -36,8 +39,47 @@ func run(args []string, stdout, stderr io.Writer) int {
 	if len(args) >= 1 && args[0] == "run" {
 		return runPlan(args[1:], stderr)
 	}
-	fmt.Fprintln(stderr, "usage: syno-restic version | "+runUsage[len("usage: syno-restic "):])
+	if len(args) == 1 && args[0] == "api" {
+		return serveAPI(os.Stdin, stdout)
+	}
+	fmt.Fprintln(stderr, "usage: syno-restic version | api | "+runUsage[len("usage: syno-restic "):])
 	return 2
+}
+
+const (
+	packageVar    = "/var/packages/syno-restic/var"
+	packageTarget = "/var/packages/syno-restic/target"
+)
+
+var appstoreRe = regexp.MustCompile(`^(/volume[0-9]+)/@appstore/syno-restic$`)
+
+// stateDir maps the package's install directory to its state directory on the same volume.
+func stateDir(target string) (string, error) {
+	m := appstoreRe.FindStringSubmatch(target)
+	if m == nil {
+		return "", fmt.Errorf("package target %q is not /volumeN/@appstore/syno-restic", target)
+	}
+	return m[1] + "/@syno-restic", nil
+}
+
+// serveAPI is `api`: one CGI request on the environment and stdin. The binary keeps nice 19 from main (the API
+// competes with the backup at the same priority, and its Timeout bounds it). The state dir is resolved here, so a
+// target that cannot be read leaves StateDir empty: status then reports no engine and later handlers refuse.
+func serveAPI(stdin io.Reader, stdout io.Writer) int {
+	var state string
+	if target, err := os.Readlink(packageTarget); err == nil {
+		state, _ = stateDir(target)
+	}
+	bin := ""
+	if exe, err := os.Executable(); err == nil {
+		bin = filepath.Dir(exe)
+	}
+	s := &api.Server{
+		Gate: dsmauth.New(), Version: version, Var: packageVar, Bin: bin, StateDir: state,
+		PackagesDir: "/var/packages", Timeout: 60 * time.Second,
+	}
+	s.ServeCGI(os.Getenv, stdin, stdout)
+	return 0
 }
 
 // runPlan is `run <op> <plan> [--root DIR]`.

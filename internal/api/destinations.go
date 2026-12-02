@@ -122,16 +122,17 @@ func (p *port) UnmarshalJSON(b []byte) error {
 	return nil
 }
 
-// planFile is a saved plan's bundle, read loosely: it only has to tell which remote it names.
+// planFile is a saved plan's bundle, read loosely: it only has to tell which remote it names. raw is the file.
 type planFile struct {
 	id, path string
+	raw      []byte
 	bundle   config.Bundle
 }
 
-// plansOn lists the saved bundles whose remote has this name, by plan id. No plans directory is no plans; any
-// other failure to read one is an error, so that callers neither delete a destination in use nor leave a bundle
-// on old credentials.
-func (s *Server) plansOn(name string) ([]planFile, error) {
+// plans lists every saved bundle that parses as JSON, by plan id. No plans directory is no plans; any other
+// failure to read one is an error, so that callers neither delete a destination in use nor leave a bundle on old
+// credentials.
+func (s *Server) plans() ([]planFile, error) {
 	dir := filepath.Join(s.Var, "plans")
 	entries, err := os.ReadDir(dir)
 	if errors.Is(err, os.ErrNotExist) {
@@ -147,16 +148,27 @@ func (s *Server) plansOn(name string) ([]planFile, error) {
 			continue
 		}
 		pf := planFile{id: id, path: filepath.Join(dir, e.Name())}
-		b, err := os.ReadFile(pf.path)
-		if err != nil {
+		if pf.raw, err = os.ReadFile(pf.path); err != nil {
 			return nil, err
 		}
-		if json.Unmarshal(b, &pf.bundle) != nil || pf.bundle.Remote.Name != name {
+		if json.Unmarshal(pf.raw, &pf.bundle) != nil {
 			continue
 		}
 		out = append(out, pf)
 	}
 	return out, nil
+}
+
+// plansOn is plans, keeping those whose remote has this name.
+func (s *Server) plansOn(name string) ([]planFile, error) {
+	all, err := s.plans()
+	var out []planFile
+	for _, pf := range all {
+		if pf.bundle.Remote.Name == name {
+			out = append(out, pf)
+		}
+	}
+	return out, err
 }
 
 func destinationsList(_ context.Context, s *Server, _ json.RawMessage) (any, error) {

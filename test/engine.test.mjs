@@ -10,8 +10,9 @@ const engine = { version: "0.2.0", arch: "x86_64", files: { "syno-restic": A, re
 const status = (files) => ({ version: "0.2.0", user: "admin", state_dir: "/volume1/@syno-restic", engine: files });
 const withFile = (name, sum) => ({ ...engine, files: { ...engine.files, [name]: sum } });
 
-// The plan's script for engine's digests and /volume1/@syno-restic, the programs made 755 only once their digests
-// check: until then a copy keeps its source's mode, so a root-only file raced in through a symlink stays unreadable.
+// The plan's script for engine's digests and /volume1/@syno-restic, with bin.new made 700 and widened to 755 only once
+// the digests check: until then no copy is reachable by anyone but root, whatever its mode, so a file raced in
+// through a symlink stays unreadable.
 const INSTALL = `#!/bin/sh
 set -eu
 PATH=/sbin:/bin:/usr/sbin:/usr/bin
@@ -22,7 +23,7 @@ mkdir -p "$root"
 chown root:root "$root"
 chmod 711 "$root"
 rm -rf "$root/bin.new"
-mkdir "$root/bin.new"
+mkdir -m 700 "$root/bin.new"
 for f in syno-restic restic rclone; do
   if [ ! -f "$src/$f" ] || [ -L "$src/$f" ]; then exit 1; fi
   cp "$src/$f" "$root/bin.new/$f"
@@ -75,11 +76,15 @@ test("installScript is the plan's script with the digests and the state dir fill
   assert.ok(installScript(engine, "/volume2/@syno-restic").includes("\nroot='/volume2/@syno-restic'\n"));
 });
 
-test("installScript widens no mode before the digests check", () => {
+test("installScript: bin.new is born 700 and nothing widens it before the digests check", () => {
   const lines = installScript(engine, "/volume1/@syno-restic").split("\n");
+  const made = lines.filter((line) => /^mkdir .*bin\.new/.test(line));
+  assert.deepEqual(made, ['mkdir -m 700 "$root/bin.new"']);
   const check = lines.findIndex((line) => line.startsWith("sha256sum -c "));
-  const widen = lines.findIndex((line) => /^chmod 7/.test(line) && !line.includes('"$root"'));
-  assert.ok(check > 0 && widen > check, `chmod 755 at line ${widen}, sha256sum -c at line ${check}`);
+  // Every chmod 7xx but the state dir's own 711 is on bin.new or what is in it.
+  const widen = lines.findIndex((line) => /^chmod 7/.test(line) && line !== 'chmod 711 "$root"');
+  assert.ok(check > 0 && widen > check, `chmod at line ${widen}, sha256sum -c at line ${check}`);
+  assert.equal(lines[widen], "chmod 755 . syno-restic restic rclone");
 });
 
 test("installScript refuses a state dir that is not /volumeN/@syno-restic", () => {

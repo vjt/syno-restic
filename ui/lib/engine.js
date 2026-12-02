@@ -28,9 +28,9 @@ export function engineState(engine, status) {
 
 /**
  * The script that installs the package's programs into <stateDir>/bin: copied into bin.new, checked there against
- * engine.json's digests, made 755, then renamed. Until the check a copy keeps its source's mode, so a root-only file
- * raced in through a symlink stays unreadable. Throws unless the state dir and each digest match their pattern,
- * since root runs what this returns.
+ * engine.json's digests, made 755, then renamed. bin.new is 700 until the digests check, so a file raced in through a
+ * symlink is out of everyone's reach but root's whatever mode its copy has. Throws unless the state dir and each
+ * digest match their pattern, since root runs what this returns.
  */
 export function installScript(engine, stateDir) {
   checkStateDir(stateDir);
@@ -47,7 +47,7 @@ mkdir -p "$root"
 chown root:root "$root"
 chmod 711 "$root"
 rm -rf "$root/bin.new"
-mkdir "$root/bin.new"
+mkdir -m 700 "$root/bin.new"
 for f in syno-restic restic rclone; do
   if [ ! -f "$src/$f" ] || [ -L "$src/$f" ]; then exit 1; fi
   cp "$src/$f" "$root/bin.new/$f"

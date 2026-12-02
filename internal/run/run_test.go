@@ -132,7 +132,7 @@ func newFixture(t *testing.T) *fixture {
 			Restic: &restic.Restic{
 				Bin: abs(t, "testdata/fake-restic"), Rclone: "rclone", Repo: "rclone:remote:repo",
 				PasswordFile: filepath.Join(root, "etc", "p1", "password"),
-				RcloneConfig: filepath.Join(root, "etc", "rclone.conf"), CacheDir: filepath.Join(root, "cache"),
+				RcloneConfig: filepath.Join(root, "etc", "rclone.conf"), CacheDir: filepath.Join(root, "cache"), TmpDir: filepath.Join(root, "tmp"),
 			},
 			Tools: dumps.Tools{
 				Synoconfbkp: abs(t, "../dumps/testdata/fake-synoconfbkp"),
@@ -252,11 +252,17 @@ func TestBackupHappyPath(t *testing.T) {
 	if _, err := os.Stat(filepath.Join(f.env.Root, "run", "p1.progress")); err != nil {
 		t.Errorf("progress file: %v", err)
 	}
+	if fi, err := os.Stat(filepath.Join(f.env.Root, "tmp")); err != nil || fi.Mode().Perm() != 0o700 {
+		t.Errorf("tmp dir: %v, %v", fi, err)
+	}
 	f.lockFree(t)
 }
 
 func TestBackupResticFailure(t *testing.T) {
 	f := newFixture(t)
+	script := filepath.Join(t.TempDir(), "two-status.json")
+	write(t, script, `{"message_type":"status","percent_done":0.1}`+"\n"+`{"message_type":"status","percent_done":0.2}`+"\n")
+	t.Setenv("FAKE_RESTIC_SCRIPT", script)
 	t.Setenv("FAKE_RESTIC_EXIT", "1")
 	t.Setenv("FAKE_RESTIC_STDERR", `{"message_type":"exit_error","code":1,"message":"boom"}`)
 	if rc := Backup(context.Background(), f.env, f.plan); rc != 1 {
@@ -265,6 +271,9 @@ func TestBackupResticFailure(t *testing.T) {
 	rec := f.onlyRecord(t)
 	if e, _ := rec["error"].(string); !strings.Contains(e, "boom") || rec["exit_code"] != float64(1) {
 		t.Errorf("record = %v", rec)
+	}
+	if sum, _ := rec["summary"].(map[string]any); sum["snapshot_id"] != "" {
+		t.Errorf("failed backup has a snapshot id: %v", sum)
 	}
 	if f.called(t, "forget") {
 		t.Error("forget ran after a failed backup")
@@ -281,6 +290,7 @@ func TestBackupResticFailure(t *testing.T) {
 func TestBackupExit3IsSavedAndForgets(t *testing.T) {
 	f := newFixture(t)
 	t.Setenv("FAKE_RESTIC_EXIT", "3")
+	t.Setenv("FAKE_RESTIC_STDERR", `{"message_type":"error","error":{"message":"permission denied"},"item":"/volume1/share/x"}`)
 	if rc := Backup(context.Background(), f.env, f.plan); rc != 0 {
 		t.Fatalf("rc = %d, want 0", rc)
 	}
@@ -288,7 +298,7 @@ func TestBackupExit3IsSavedAndForgets(t *testing.T) {
 		t.Errorf("forget not called: %q", f.resticCalls(t))
 	}
 	sum, _ := f.onlyRecord(t)["summary"].(map[string]any)
-	if sum["exit_code"] != float64(3) {
+	if errs, _ := sum["errors"].([]any); sum["exit_code"] != float64(3) || len(errs) != 1 {
 		t.Errorf("summary = %v", sum)
 	}
 }

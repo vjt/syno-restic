@@ -1,0 +1,5 @@
+#!/bin/sh
+# Test double for restic that only stops on SIGINT: writes FAKE_RESTIC_MARKER and exits 130.
+trap 'echo int > "$FAKE_RESTIC_MARKER"; exit 130' INT
+[ -n "$FAKE_RESTIC_SCRIPT" ] && cat "$FAKE_RESTIC_SCRIPT"
+while :; do sleep 0.1; done

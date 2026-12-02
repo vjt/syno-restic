@@ -12,6 +12,7 @@ import (
 	"os/exec"
 	"strconv"
 	"sync"
+	"time"
 
 	"github.com/vjt/syno-restic/internal/config"
 )
@@ -19,6 +20,8 @@ import (
 // Restic is a configured restic invocation: binary, repository and secrets.
 type Restic struct {
 	Bin, Rclone, Repo, PasswordFile, RcloneConfig, CacheDir string
+	// TmpDir, if set, is TMPDIR for restic and rclone, so their temp files stay in the state dir.
+	TmpDir string
 	// Log receives restic's stderr and any stdout line that is not JSON.
 	Log io.Writer
 }
@@ -80,6 +83,12 @@ func (r *Restic) command(ctx context.Context, args ...string) *exec.Cmd {
 		"RCLONE_CONFIG="+r.RcloneConfig,
 		"RCLONE_DRIVE_STOP_ON_UPLOAD_LIMIT=true",
 	)
+	if r.TmpDir != "" {
+		cmd.Env = append(cmd.Env, "TMPDIR="+r.TmpDir)
+	}
+	// SIGINT, not SIGKILL: restic exits cleanly and removes its repository lock.
+	cmd.Cancel = func() error { return cmd.Process.Signal(os.Interrupt) }
+	cmd.WaitDelay = 30 * time.Second
 	return cmd
 }
 

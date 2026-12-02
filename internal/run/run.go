@@ -160,7 +160,7 @@ func execute(ctx context.Context, env Env, plan *config.Plan, op string,
 	runDir := filepath.Join(env.Root, "run")
 	logDir := filepath.Join(env.Root, "logs", plan.ID)
 	recDir := filepath.Join(env.Root, "runs", plan.ID)
-	for _, d := range []string{runDir, env.Restic.CacheDir, filepath.Join(env.Root, "dumps", plan.ID), recDir, logDir} {
+	for _, d := range []string{runDir, env.Restic.CacheDir, filepath.Join(env.Root, "tmp"), filepath.Join(env.Root, "dumps", plan.ID), recDir, logDir} {
 		if err := os.MkdirAll(d, 0o700); err != nil {
 			return fail(err)
 		}

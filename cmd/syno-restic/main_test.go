@@ -2,8 +2,11 @@ package main
 
 import (
 	"bytes"
+	"fmt"
 	"os"
+	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 
@@ -49,14 +52,39 @@ func TestRunRefusesWritableConfig(t *testing.T) {
 		t.Fatal(err)
 	}
 	cfg := filepath.Join(root, "etc", "config.json")
-	if err := os.WriteFile(cfg, []byte(`{"version":1,"plans":[]}`), 0o600); err != nil {
+	if err := os.WriteFile(cfg, []byte(`{"version":1,"plans":[{"id":"p1","repository":"r","sources":["/volume1/share"]}]}`), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	if err := os.Chmod(cfg, 0o664); err != nil {
 		t.Fatal(err)
 	}
 	var out, errb bytes.Buffer
-	if rc := run([]string{"run", "backup", "p1", "--root", root}, &out, &errb); rc != 2 {
+	if rc := run([]string{"run", "backup", "p1", "--root", root}, &out, &errb); rc != 2 || !strings.Contains(errb.String(), "0664") {
 		t.Fatalf("rc=%d stderr=%q", rc, errb.String())
+	}
+}
+
+// TestHelperNice is not a test: a child process runs it. It does what main does, then reports
+// the niceness (field 19 of /proc/self/stat) of a process it starts.
+func TestHelperNice(t *testing.T) {
+	if os.Getenv("NICE_HELPER") == "" {
+		return
+	}
+	runtime.LockOSThread()
+	lowerPriority()
+	out, err := exec.Command("cut", "-d", " ", "-f", "19", "/proc/self/stat").Output()
+	if err != nil {
+		fmt.Printf("error: %v\n", err)
+		return
+	}
+	fmt.Printf("nice=%s", out)
+}
+
+func TestChildInheritsNice19(t *testing.T) {
+	cmd := exec.Command(os.Args[0], "-test.run=^TestHelperNice$")
+	cmd.Env = append(os.Environ(), "NICE_HELPER=1")
+	out, err := cmd.Output()
+	if err != nil || !strings.Contains(string(out), "nice=19\n") {
+		t.Fatalf("helper: %q, %v", out, err)
 	}
 }

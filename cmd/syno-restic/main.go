@@ -10,6 +10,7 @@ import (
 	"os"
 	"os/signal"
 	"path/filepath"
+	"runtime"
 	"syscall"
 	"time"
 
@@ -83,6 +84,7 @@ func runPlan(args []string, stderr io.Writer) int {
 			PasswordFile: filepath.Join(*root, "etc", plan.ID, "password"),
 			RcloneConfig: filepath.Join(*root, "etc", "rclone.conf"),
 			CacheDir:     filepath.Join(*root, "cache"),
+			TmpDir:       filepath.Join(*root, "tmp"),
 		},
 		Tools: dumps.Tools{
 			Synoconfbkp: "/usr/syno/bin/synoconfbkp",
@@ -108,10 +110,18 @@ func runPlan(args []string, stderr io.Writer) int {
 	return runner.Check(ctx, env, plan)
 }
 
-func main() {
-	// Lowest CPU priority for us and every child: the NAS stays usable.
+// lowerPriority sets nice 19 on the calling OS thread, which Linux applies per thread: children inherit
+// the nice of the thread that forks them, so the caller must have called runtime.LockOSThread first.
+func lowerPriority() {
 	if err := syscall.Setpriority(syscall.PRIO_PROCESS, 0, 19); err != nil {
 		fmt.Fprintf(os.Stderr, "syno-restic: setpriority: %v\n", err)
 	}
+}
+
+func main() {
+	// Every exec starts on the main goroutine: pin it to the thread that gets reniced, so
+	// the NAS stays usable under restic, rclone and the dump tools.
+	runtime.LockOSThread()
+	lowerPriority()
 	os.Exit(run(os.Args[1:], os.Stdout, os.Stderr))
 }

@@ -44,7 +44,7 @@ func fake(t *testing.T, script string, exit string, stderr string) (*Restic, str
 	return &Restic{
 		Bin: bin, Rclone: "/nonexistent/rclone", Repo: "rclone:gd:repo",
 		PasswordFile: "/root/etc/p1/password", RcloneConfig: "/root/etc/rclone.conf",
-		CacheDir: "/root/cache", Log: &log,
+		CacheDir: "/root/cache", TmpDir: "/root/tmp", Log: &log,
 	}, args, &log
 }
 
@@ -121,7 +121,7 @@ func TestBackupOK(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, w := range []string{"RCLONE_DRIVE_STOP_ON_UPLOAD_LIMIT=true", "RCLONE_CONFIG=/root/etc/rclone.conf"} {
+	for _, w := range []string{"RCLONE_DRIVE_STOP_ON_UPLOAD_LIMIT=true", "RCLONE_CONFIG=/root/etc/rclone.conf", "TMPDIR=/root/tmp"} {
 		if !strings.Contains(string(env), w+"\n") {
 			t.Errorf("env lacks %s", w)
 		}
@@ -320,4 +320,29 @@ func TestUnlockFailure(t *testing.T) {
 	if err == nil || !strings.Contains(err.Error(), "unlock") || !strings.Contains(err.Error(), "exit code 1") {
 		t.Fatalf("err = %v", err)
 	}
+}
+
+func TestBackupCancelInterruptsRestic(t *testing.T) {
+	r, _, _ := fake(t, `{"message_type":"status","percent_done":0.1}`+"\n", "0", "")
+	r.Bin = abs(t, "testdata/fake-restic-int")
+	marker := filepath.Join(t.TempDir(), "marker")
+	t.Setenv("FAKE_RESTIC_MARKER", marker)
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	sum, err := r.Backup(ctx, plan(), nil, cancel)
+	if err == nil || sum == nil {
+		t.Fatalf("sum = %v, err = %v: cancelled backup must fail with a summary", sum, err)
+	}
+	if _, err := os.Stat(marker); err != nil {
+		t.Errorf("restic did not get SIGINT: %v", err)
+	}
+}
+
+func abs(t *testing.T, p string) string {
+	t.Helper()
+	a, err := filepath.Abs(p)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return a
 }

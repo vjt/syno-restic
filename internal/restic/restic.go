@@ -36,6 +36,9 @@ type Summary struct {
 	ExitCode        int      `json:"exit_code"`
 }
 
+// packSizeMiB is the pack size of the repository the shell version seeded.
+const packSizeMiB = "128"
+
 // fixedExcludes are never backed up; restic has no brace syntax, so each
 // alternative is its own pattern.
 var fixedExcludes = []string{
@@ -70,6 +73,7 @@ func (r *Restic) command(ctx context.Context, args ...string) *exec.Cmd {
 		"--password-file", r.PasswordFile,
 		"--cache-dir", r.CacheDir,
 		"-o", "rclone.program=" + r.Rclone,
+		"--pack-size", packSizeMiB, // as the shell version: fewer, larger files on Google Drive
 	}
 	cmd := exec.CommandContext(ctx, r.Bin, append(full, args...)...)
 	cmd.Env = append(os.Environ(),
@@ -109,7 +113,7 @@ type message struct {
 // returns it with a nil error; any other outcome returns the partial summary
 // and an error naming the exit code.
 func (r *Restic) Backup(ctx context.Context, plan *config.Plan, extra []string, onStatus func()) (*Summary, error) {
-	args := []string{"backup", "--json", "--tag", "plan:" + plan.ID}
+	args := []string{"backup", "--json", "--tag", "plan:" + plan.ID, "--exclude-caches"}
 	for _, e := range fixedExcludes {
 		args = append(args, "--exclude", e)
 	}

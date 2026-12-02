@@ -104,7 +104,7 @@ func TestBackupOK(t *testing.T) {
 	for _, w := range [][]string{
 		{"-r", "rclone:gd:repo"}, {"--password-file", "/root/etc/p1/password"}, {"--cache-dir", "/root/cache"},
 		{"-o", "rclone.program=/nonexistent/rclone"},
-		{"backup", "--json"}, {"--tag", "plan:p1"}, {"--limit-upload", "8000"},
+		{"--pack-size", "128"}, {"backup", "--json"}, {"--exclude-caches"}, {"--tag", "plan:p1"}, {"--limit-upload", "8000"},
 		{"--exclude", "@eaDir"}, {"--exclude", "#recycle"}, {"--exclude", "#snapshot"}, {"--exclude", "@tmp"},
 		{"--exclude", "/volume*/@appconf/syno-restic"}, {"--exclude", "/volume*/@appdata/syno-restic"},
 		{"--exclude", "/volume*/@apphome/syno-restic"}, {"--exclude", "*.tmp"},
@@ -194,7 +194,7 @@ func TestForgetMonthlyUnlimited(t *testing.T) {
 	}
 	args := argv(t, argsFile)
 	for _, w := range [][]string{
-		{"forget", "--host", "nas", "--tag", "plan:p1"},
+		{"--pack-size", "128"}, {"forget", "--host", "nas", "--tag", "plan:p1"},
 		{"--keep-daily", "28"}, {"--keep-weekly", "52"}, {"--keep-monthly", "unlimited"},
 		{"--prune"}, {"--max-repack-size", "50G"}, {"--limit-upload", "8000"},
 	} {
@@ -252,7 +252,7 @@ func TestPrune(t *testing.T) {
 		t.Fatal(err)
 	}
 	args := argv(t, argsFile)
-	for _, w := range [][]string{{"prune", "--max-repack-size", "50G", "--limit-upload", "8000"}} {
+	for _, w := range [][]string{{"--pack-size", "128"}, {"prune", "--max-repack-size", "50G", "--limit-upload", "8000"}} {
 		if !hasSeq(args, w...) {
 			t.Errorf("argv %q lacks %q", args, w)
 		}

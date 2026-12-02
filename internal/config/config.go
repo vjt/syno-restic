@@ -49,8 +49,8 @@ type Retention struct {
 	KeepAll bool `json:"keep_all"`
 }
 
-// statOwner returns the owning uid of a file; tests replace it.
-var statOwner = func(fi os.FileInfo) (uint32, bool) {
+// StatOwner returns the owning uid of a file. It is a test seam: tests replace it, as CI does not run as root.
+var StatOwner = func(fi os.FileInfo) (uint32, bool) {
 	st, ok := fi.Sys().(*syscall.Stat_t)
 	if !ok {
 		return 0, false
@@ -73,7 +73,7 @@ func CheckSecret(path string) error {
 	if err != nil {
 		return refuse("%s: %v", path, err)
 	}
-	uid, ok := statOwner(fi)
+	uid, ok := StatOwner(fi)
 	if !ok {
 		return refuse("%s: cannot determine owner", path)
 	}

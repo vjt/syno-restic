@@ -1,0 +1,17 @@
+#!/bin/sh
+# Test double for restic, for the run package. Appends one line per invocation (its argv) to
+# FAKE_RESTIC_LOG. backup: prints the content of FAKE_RESTIC_SCRIPT on stdout and FAKE_RESTIC_STDERR on stderr,
+# exits FAKE_RESTIC_EXIT (default 0). forget: exits FAKE_RESTIC_FORGET_EXIT (default 0). Anything else: exit 0.
+echo "$*" >> "$FAKE_RESTIC_LOG"
+case " $* " in
+*" backup "*)
+	[ -n "$FAKE_RESTIC_SCRIPT" ] && cat "$FAKE_RESTIC_SCRIPT"
+	[ -n "$FAKE_RESTIC_STDERR" ] && printf "%s\n" "$FAKE_RESTIC_STDERR" >&2
+	exit "${FAKE_RESTIC_EXIT:-0}"
+	;;
+*" forget "*)
+	echo "fake forget output" >&2
+	exit "${FAKE_RESTIC_FORGET_EXIT:-0}"
+	;;
+esac
+exit 0

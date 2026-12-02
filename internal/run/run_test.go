@@ -1,0 +1,451 @@
+package run
+
+import (
+	"bufio"
+	"bytes"
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/vjt/syno-restic/internal/config"
+	"github.com/vjt/syno-restic/internal/dumps"
+	"github.com/vjt/syno-restic/internal/lock"
+	"github.com/vjt/syno-restic/internal/restic"
+)
+
+// TestHelperHold is not a test: the tests below run it in a child process,
+// which takes the lock, prints a ready line and holds it until stdin closes.
+func TestHelperHold(t *testing.T) {
+	dir := os.Getenv("RUN_HELPER_DIR")
+	if dir == "" {
+		return
+	}
+	l, err := lock.Acquire(dir, os.Getenv("RUN_HELPER_PLAN"))
+	if err != nil {
+		fmt.Printf("error: %v\n", err)
+		return
+	}
+	fmt.Println("ready")
+	_, _ = bufio.NewReader(os.Stdin).ReadByte()
+	_ = l.Release()
+}
+
+func startHolder(t *testing.T, dir, plan string) {
+	t.Helper()
+	cmd := exec.Command(os.Args[0], "-test.run=^TestHelperHold$")
+	cmd.Env = append(os.Environ(), "RUN_HELPER_DIR="+dir, "RUN_HELPER_PLAN="+plan)
+	stdin, err := cmd.StdinPipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	stdout, err := cmd.StdoutPipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := cmd.Start(); err != nil {
+		t.Fatal(err)
+	}
+	line, err := bufio.NewReader(stdout).ReadString('\n')
+	if err != nil || line != "ready\n" {
+		_ = stdin.Close()
+		_ = cmd.Wait()
+		t.Fatalf("helper not ready: %q, %v", line, err)
+	}
+	t.Cleanup(func() {
+		_ = stdin.Close()
+		_ = cmd.Wait()
+	})
+}
+
+type fixture struct {
+	env     Env
+	plan    *config.Plan
+	stderr  *bytes.Buffer
+	resticL string // FAKE_RESTIC_LOG
+}
+
+const summaryLine = `{"message_type":"summary","files_new":2,"files_changed":0,"files_unmodified":5,` +
+	`"data_added":1234,"total_bytes_processed":5678,"total_duration":1.5,"snapshot_id":"abc123"}`
+
+func abs(t *testing.T, p string) string {
+	t.Helper()
+	a, err := filepath.Abs(p)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return a
+}
+
+func write(t *testing.T, path, content string) {
+	t.Helper()
+	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(path, []byte(content), 0o600); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func setOwner(t *testing.T, uid uint32) {
+	t.Helper()
+	old := config.StatOwner
+	config.StatOwner = func(os.FileInfo) (uint32, bool) { return uid, true }
+	t.Cleanup(func() { config.StatOwner = old })
+}
+
+func newFixture(t *testing.T) *fixture {
+	t.Helper()
+	setOwner(t, 0)
+	root := t.TempDir()
+	fsroot := t.TempDir()
+	write(t, filepath.Join(fsroot, "volume1", "share", "file"), "data")
+	write(t, filepath.Join(root, "etc", "p1", "password"), "pw")
+	write(t, filepath.Join(root, "etc", "rclone.conf"), "[x]")
+	pk := filepath.Join(t.TempDir(), "packages")
+	if err := os.MkdirAll(filepath.Join(pk, "Alpha"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	script := filepath.Join(t.TempDir(), "backup.json")
+	write(t, script, `{"message_type":"status","percent_done":0.1}`+"\n"+
+		`{"message_type":"status","percent_done":0.9}`+"\n"+summaryLine+"\n")
+	rlog := filepath.Join(t.TempDir(), "restic.log")
+	t.Setenv("FAKE_RESTIC_LOG", rlog)
+	t.Setenv("FAKE_RESTIC_SCRIPT", script)
+	stderr := &bytes.Buffer{}
+	f := &fixture{
+		stderr:  stderr,
+		resticL: rlog,
+		plan: &config.Plan{
+			ID: "p1", Repository: "rclone:remote:repo", Sources: []string{"/volume1/share"},
+			Retention: config.Retention{Daily: 7}, DSMConfig: true,
+		},
+		env: Env{
+			Root: root, Host: "nas", Now: time.Now, FSRoot: fsroot, Stderr: stderr,
+			Restic: &restic.Restic{
+				Bin: abs(t, "testdata/fake-restic"), Rclone: "rclone", Repo: "rclone:remote:repo",
+				PasswordFile: filepath.Join(root, "etc", "p1", "password"),
+				RcloneConfig: filepath.Join(root, "etc", "rclone.conf"), CacheDir: filepath.Join(root, "cache"),
+			},
+			Tools: dumps.Tools{
+				Synoconfbkp: abs(t, "../dumps/testdata/fake-synoconfbkp"),
+				Su:          abs(t, "../dumps/testdata/fake-su"),
+				PackagesDir: pk,
+			},
+			Mounts: func() (io.Reader, error) { return strings.NewReader(""), nil },
+		},
+	}
+	return f
+}
+
+func (f *fixture) resticCalls(t *testing.T) []string {
+	t.Helper()
+	b, err := os.ReadFile(f.resticL)
+	if errors.Is(err, os.ErrNotExist) {
+		return nil
+	}
+	if err != nil {
+		t.Fatal(err)
+	}
+	return strings.Split(strings.TrimSpace(string(b)), "\n")
+}
+
+func (f *fixture) called(t *testing.T, sub string) bool {
+	t.Helper()
+	for _, c := range f.resticCalls(t) {
+		if strings.Contains(" "+c+" ", " "+sub+" ") {
+			return true
+		}
+	}
+	return false
+}
+
+func (f *fixture) records(t *testing.T) []map[string]any {
+	t.Helper()
+	files, _ := filepath.Glob(filepath.Join(f.env.Root, "runs", "p1", "*.json"))
+	var out []map[string]any
+	for _, p := range files {
+		b, err := os.ReadFile(p)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var m map[string]any
+		if err := json.Unmarshal(b, &m); err != nil {
+			t.Fatalf("%s: %v", p, err)
+		}
+		out = append(out, m)
+	}
+	return out
+}
+
+func (f *fixture) onlyRecord(t *testing.T) map[string]any {
+	t.Helper()
+	recs := f.records(t)
+	if len(recs) != 1 {
+		t.Fatalf("%d run records, want 1", len(recs))
+	}
+	return recs[0]
+}
+
+func (f *fixture) logText(t *testing.T) string {
+	t.Helper()
+	files, _ := filepath.Glob(filepath.Join(f.env.Root, "logs", "p1", "*.log"))
+	if len(files) != 1 {
+		t.Fatalf("%d log files, want 1", len(files))
+	}
+	b, err := os.ReadFile(files[0])
+	if err != nil {
+		t.Fatal(err)
+	}
+	return string(b)
+}
+
+func (f *fixture) lockFree(t *testing.T) {
+	t.Helper()
+	l, err := lock.Acquire(filepath.Join(f.env.Root, "run"), "p1")
+	if err != nil {
+		t.Fatalf("lock not re-acquirable: %v", err)
+	}
+	_ = l.Release()
+}
+
+func TestBackupHappyPath(t *testing.T) {
+	f := newFixture(t)
+	if rc := Backup(context.Background(), f.env, f.plan); rc != 0 {
+		t.Fatalf("rc = %d, stderr %q", rc, f.stderr)
+	}
+	rec := f.onlyRecord(t)
+	sum, _ := rec["summary"].(map[string]any)
+	if rec["plan"] != "p1" || rec["op"] != "backup" || rec["exit_code"] != float64(0) || rec["error"] != "" ||
+		sum["snapshot_id"] != "abc123" {
+		t.Errorf("record = %v", rec)
+	}
+	for _, k := range []string{"started", "finished", "forget_error"} {
+		if _, ok := rec[k]; !ok {
+			t.Errorf("record has no %q: %v", k, rec)
+		}
+	}
+	calls := f.resticCalls(t)
+	if len(calls) != 3 || !strings.Contains(calls[0], " unlock") || !strings.Contains(calls[1], " backup ") ||
+		!strings.Contains(calls[2], "forget --host nas --tag plan:p1") {
+		t.Errorf("restic calls = %q", calls)
+	}
+	if !strings.Contains(calls[1], filepath.Join(f.env.Root, "dumps", "p1")) {
+		t.Errorf("backup call does not carry the dumps dir: %q", calls[1])
+	}
+	if _, err := os.Stat(filepath.Join(f.env.Root, "dumps", "p1", "dsm-config.dss")); err != nil {
+		t.Errorf("dumps not staged: %v", err)
+	}
+	if got := f.logText(t); !strings.Contains(got, "fake forget output") {
+		t.Errorf("log lacks restic's output: %q", got)
+	}
+	if !strings.Contains(f.stderr.String(), "abc123") {
+		t.Errorf("stderr has no result line with the snapshot: %q", f.stderr)
+	}
+	if _, err := os.Stat(filepath.Join(f.env.Root, "run", "p1.progress")); err != nil {
+		t.Errorf("progress file: %v", err)
+	}
+	f.lockFree(t)
+}
+
+func TestBackupResticFailure(t *testing.T) {
+	f := newFixture(t)
+	t.Setenv("FAKE_RESTIC_EXIT", "1")
+	t.Setenv("FAKE_RESTIC_STDERR", `{"message_type":"exit_error","code":1,"message":"boom"}`)
+	if rc := Backup(context.Background(), f.env, f.plan); rc != 1 {
+		t.Fatalf("rc = %d, want 1", rc)
+	}
+	rec := f.onlyRecord(t)
+	if e, _ := rec["error"].(string); !strings.Contains(e, "boom") || rec["exit_code"] != float64(1) {
+		t.Errorf("record = %v", rec)
+	}
+	if f.called(t, "forget") {
+		t.Error("forget ran after a failed backup")
+	}
+	if !strings.Contains(f.stderr.String(), "boom") {
+		t.Errorf("stderr lacks the error: %q", f.stderr)
+	}
+	f.lockFree(t)
+	if _, err := os.Stat(filepath.Join(f.env.Root, "run", "p1.progress")); err != nil {
+		t.Errorf("progress file: %v", err)
+	}
+}
+
+func TestBackupExit3IsSavedAndForgets(t *testing.T) {
+	f := newFixture(t)
+	t.Setenv("FAKE_RESTIC_EXIT", "3")
+	if rc := Backup(context.Background(), f.env, f.plan); rc != 0 {
+		t.Fatalf("rc = %d, want 0", rc)
+	}
+	if !f.called(t, "forget") {
+		t.Errorf("forget not called: %q", f.resticCalls(t))
+	}
+	sum, _ := f.onlyRecord(t)["summary"].(map[string]any)
+	if sum["exit_code"] != float64(3) {
+		t.Errorf("summary = %v", sum)
+	}
+}
+
+func TestForgetFailureKeepsExit0(t *testing.T) {
+	f := newFixture(t)
+	t.Setenv("FAKE_RESTIC_FORGET_EXIT", "1")
+	if rc := Backup(context.Background(), f.env, f.plan); rc != 0 {
+		t.Fatalf("rc = %d, want 0", rc)
+	}
+	rec := f.onlyRecord(t)
+	if e, _ := rec["forget_error"].(string); e == "" {
+		t.Errorf("record has no forget_error: %v", rec)
+	}
+	if rec["error"] != "" || rec["exit_code"] != float64(0) {
+		t.Errorf("record = %v", rec)
+	}
+	if got := f.logText(t); !strings.Contains(got, "forget") {
+		t.Errorf("log: %q", got)
+	}
+}
+
+func TestBusyLock(t *testing.T) {
+	for _, c := range []struct {
+		name string
+		age  time.Duration
+		want int
+		msg  string
+	}{
+		{"progressing", time.Hour, 0, "another run is making progress"},
+		{"stalled", 25 * time.Hour, 1, "stalled since"},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			f := newFixture(t)
+			runDir := filepath.Join(f.env.Root, "run")
+			if err := os.MkdirAll(runDir, 0o700); err != nil {
+				t.Fatal(err)
+			}
+			startHolder(t, runDir, "p1")
+			old := time.Now().Add(-c.age)
+			if err := os.Chtimes(filepath.Join(runDir, "p1.progress"), old, old); err != nil {
+				t.Fatal(err)
+			}
+			if rc := Backup(context.Background(), f.env, f.plan); rc != c.want {
+				t.Fatalf("rc = %d, want %d", rc, c.want)
+			}
+			if !strings.Contains(f.stderr.String(), c.msg) {
+				t.Errorf("stderr = %q, want %q", f.stderr, c.msg)
+			}
+			if f.resticCalls(t) != nil {
+				t.Errorf("restic ran against a held lock: %q", f.resticCalls(t))
+			}
+		})
+	}
+}
+
+func TestSecretOwnedByNonRootRefused(t *testing.T) {
+	f := newFixture(t)
+	setOwner(t, 1000)
+	if rc := Backup(context.Background(), f.env, f.plan); rc != 2 {
+		t.Fatalf("rc = %d, want 2", rc)
+	}
+	if f.resticCalls(t) != nil {
+		t.Error("restic ran")
+	}
+	if !strings.Contains(f.stderr.String(), "password") {
+		t.Errorf("stderr = %q", f.stderr)
+	}
+}
+
+func TestSourceMissingRefused(t *testing.T) {
+	f := newFixture(t)
+	f.plan.Sources = []string{"/volume1/gone"}
+	if rc := Backup(context.Background(), f.env, f.plan); rc != 2 {
+		t.Fatalf("rc = %d, want 2", rc)
+	}
+	if f.resticCalls(t) != nil {
+		t.Errorf("restic ran: %q", f.resticCalls(t))
+	}
+	if e, _ := f.onlyRecord(t)["error"].(string); e == "" {
+		t.Error("record has no error")
+	}
+	f.lockFree(t)
+}
+
+func TestMountsErrorIsExit1(t *testing.T) {
+	f := newFixture(t)
+	f.env.Mounts = func() (io.Reader, error) { return nil, errors.New("no proc") }
+	if rc := Backup(context.Background(), f.env, f.plan); rc != 1 {
+		t.Fatalf("rc = %d, want 1", rc)
+	}
+}
+
+func TestStageFailureAbortsBeforeBackup(t *testing.T) {
+	f := newFixture(t)
+	f.env.Tools.Synoconfbkp = "/nonexistent/synoconfbkp"
+	if rc := Backup(context.Background(), f.env, f.plan); rc != 1 {
+		t.Fatalf("rc = %d, want 1", rc)
+	}
+	if f.called(t, "backup") {
+		t.Error("backup ran with stale dumps")
+	}
+}
+
+func TestUnlockFailureIsExit1(t *testing.T) {
+	f := newFixture(t)
+	f.env.Restic.Bin = "/bin/false"
+	if rc := Backup(context.Background(), f.env, f.plan); rc != 1 {
+		t.Fatalf("rc = %d, want 1", rc)
+	}
+}
+
+func TestKeepsNewest60(t *testing.T) {
+	f := newFixture(t)
+	for i := 0; i < 61; i++ {
+		name := fmt.Sprintf("2020%04dT000000Z", i+1)
+		write(t, filepath.Join(f.env.Root, "runs", "p1", name+".json"), "{}")
+		write(t, filepath.Join(f.env.Root, "logs", "p1", name+".log"), "x")
+	}
+	if rc := Backup(context.Background(), f.env, f.plan); rc != 0 {
+		t.Fatalf("rc = %d", rc)
+	}
+	for _, g := range []string{"runs/p1/*.json", "logs/p1/*.log"} {
+		files, _ := filepath.Glob(filepath.Join(f.env.Root, g))
+		if len(files) != 60 {
+			t.Errorf("%s: %d files, want 60", g, len(files))
+		}
+		if _, err := os.Stat(filepath.Join(f.env.Root, strings.Replace(g, "*", "20200001T000000Z", 1))); err == nil {
+			t.Errorf("%s: oldest survived", g)
+		}
+	}
+}
+
+func TestPruneAndCheck(t *testing.T) {
+	f := newFixture(t)
+	f.plan.PruneMaxRepack = "50G"
+	f.plan.CheckSubset = "1/10"
+	if rc := Prune(context.Background(), f.env, f.plan); rc != 0 {
+		t.Fatalf("prune rc = %d", rc)
+	}
+	if rc := Check(context.Background(), f.env, f.plan); rc != 0 {
+		t.Fatalf("check rc = %d", rc)
+	}
+	calls := f.resticCalls(t)
+	if len(calls) != 4 || !strings.HasSuffix(calls[0], " unlock") ||
+		!strings.Contains(calls[1], " prune --max-repack-size 50G") ||
+		!strings.HasSuffix(calls[2], " unlock") || !strings.Contains(calls[3], " check --read-data-subset 1/10") {
+		t.Errorf("restic calls = %q", calls)
+	}
+	ops := map[string]bool{}
+	for _, r := range f.records(t) {
+		ops[r["op"].(string)] = true
+		if _, ok := r["summary"]; ok {
+			t.Errorf("non-backup record has a summary: %v", r)
+		}
+	}
+	if len(ops) != 2 || !ops["prune"] || !ops["check"] {
+		t.Errorf("records = %v", ops)
+	}
+}

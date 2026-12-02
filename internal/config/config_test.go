@@ -11,9 +11,9 @@ import (
 // fakeOwner makes every file appear owned by uid for the duration of the test.
 func fakeOwner(t *testing.T, uid uint32) {
 	t.Helper()
-	old := statOwner
-	statOwner = func(os.FileInfo) (uint32, bool) { return uid, true }
-	t.Cleanup(func() { statOwner = old })
+	old := StatOwner
+	StatOwner = func(os.FileInfo) (uint32, bool) { return uid, true }
+	t.Cleanup(func() { StatOwner = old })
 }
 
 func writeFile(t *testing.T, mode os.FileMode, content string) string {
@@ -212,9 +212,9 @@ func TestCheckSecret(t *testing.T) {
 }
 
 func TestCheckSecretUnknownOwner(t *testing.T) {
-	old := statOwner
-	statOwner = func(os.FileInfo) (uint32, bool) { return 0, false }
-	t.Cleanup(func() { statOwner = old })
+	old := StatOwner
+	StatOwner = func(os.FileInfo) (uint32, bool) { return 0, false }
+	t.Cleanup(func() { StatOwner = old })
 	if err := CheckSecret(writeFile(t, 0o600, "x")); !errors.Is(err, ErrRefused) {
 		t.Errorf("want ErrRefused, got %v", err)
 	}

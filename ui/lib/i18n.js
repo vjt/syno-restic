@@ -1,9 +1,33 @@
-// Not implemented yet.
-export const STRINGS = { en: {}, it: {} };
-export function setLang() {}
-export function pickLang() {
+// English, and Italian when the browser asks for it.
+
+export const STRINGS = {
+  en: {
+    session_expired: "The DSM session has expired: log in to DSM again, then retry.",
+    "error.code": "Error {code}",
+  },
+  it: {
+    session_expired: "La sessione DSM è scaduta: accedi di nuovo a DSM, poi riprova.",
+    "error.code": "Errore {code}",
+  },
+};
+
+let lang = "en";
+
+export function setLang(next) {
+  lang = Object.hasOwn(STRINGS, next) ? next : "en";
+}
+
+/** "it" when the first of the browser's languages that we have is Italian, else "en". */
+export function pickLang(languages) {
+  for (const l of languages) {
+    const base = String(l).toLowerCase().split("-")[0];
+    if (Object.hasOwn(STRINGS, base)) return base;
+  }
   return "en";
 }
-export function t(key) {
-  return key;
+
+/** The string for `key` with its `{name}` variables filled; a key without a string is its own text. */
+export function t(key, vars = {}) {
+  const s = STRINGS[lang][key] ?? STRINGS.en[key] ?? key;
+  return s.replace(/\{(\w+)\}/g, (m, name) => (Object.hasOwn(vars, name) ? String(vars[name]) : m));
 }

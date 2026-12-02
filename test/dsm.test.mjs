@@ -69,6 +69,7 @@ test("start reads the session's SynoToken from login.cgi and every call sends it
   assert.equal(calls[0].url, "/webman/login.cgi");
   assert.equal(calls[0].init.method ?? "GET", "GET");
   assert.equal(calls[0].init.credentials, "same-origin");
+  assert.equal(calls[0].init.cache, "no-store");
   assert.equal(dsm.token(), "TOKEN");
   await dsm.call("SYNO.Core.TaskScheduler", "list", 3);
   const { url, init } = calls[1];

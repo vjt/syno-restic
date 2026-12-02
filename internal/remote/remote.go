@@ -19,7 +19,7 @@ import (
 // maxValue is the longest option value accepted, in bytes.
 const maxValue = 16 * 1024
 
-var nameRE = regexp.MustCompile(`^[a-z0-9-]{1,32}$`)
+var nameRE = regexp.MustCompile(`^[a-z0-9](?:[a-z0-9-]{0,30}[a-z0-9])?$`)
 
 // Remote is one rclone remote: a name, a type (drive or sftp) and its options.
 type Remote struct {
@@ -64,7 +64,7 @@ func (s spec) allows(k string) bool {
 // Validate reports why the remote may not go in a bundle, naming the option.
 func (r *Remote) Validate() error {
 	if !nameRE.MatchString(r.Name) {
-		return fmt.Errorf("remote name %q: want 1-32 of a-z 0-9 -", r.Name)
+		return fmt.Errorf("remote name %q: want 1-32 of a-z 0-9 -, no leading or trailing -", r.Name)
 	}
 	s, ok := specs[r.Type]
 	if !ok {
@@ -117,7 +117,7 @@ func (r *Remote) Public() map[string]string {
 // break the format is refused.
 func (r *Remote) Conf() ([]byte, error) {
 	if !nameRE.MatchString(r.Name) {
-		return nil, fmt.Errorf("remote name %q: want 1-32 of a-z 0-9 -", r.Name)
+		return nil, fmt.Errorf("remote name %q: want 1-32 of a-z 0-9 -, no leading or trailing -", r.Name)
 	}
 	kv := map[string]string{"type": r.Type}
 	for k, v := range r.Options {

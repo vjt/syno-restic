@@ -7,7 +7,7 @@ branch=$(git rev-parse --abbrev-ref HEAD)
 git push -q origin "$branch:refs/heads/$branch"
 repo=$(gh repo view --json nameWithOwner -q .nameWithOwner)
 id=""
-for _ in $(seq 60); do
+for _ in $(seq 200); do
   id=$(gh run list -R "$repo" --commit "$sha" --workflow ci --json databaseId -q '.[0].databaseId' 2>/dev/null || true)
   [ -n "$id" ] && break
   sleep 3

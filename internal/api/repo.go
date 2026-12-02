@@ -6,6 +6,7 @@ import (
 	"errors"
 	"path/filepath"
 	"strings"
+	"time"
 	"unicode"
 
 	"github.com/vjt/syno-restic/internal/restic"
@@ -26,6 +27,7 @@ func (s *Server) restic(dest, path, password string) *restic.Restic {
 		RcloneConfig: s.confPath(dest),
 		CacheDir:     filepath.Join(s.Var, "cache"),
 		Password:     password,
+		WaitDelay:    5 * time.Second, // DSM cuts the CGI off; a restic ignoring SIGINT must not outlive it
 	}
 }
 

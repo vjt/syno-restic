@@ -128,10 +128,18 @@ type planFile struct {
 	bundle   config.Bundle
 }
 
-// plansOn lists the saved bundles whose remote has this name, by plan id.
-func (s *Server) plansOn(name string) []planFile {
+// plansOn lists the saved bundles whose remote has this name, by plan id. No plans directory is no plans; any
+// other failure to read one is an error, so that callers neither delete a destination in use nor leave a bundle
+// on old credentials.
+func (s *Server) plansOn(name string) ([]planFile, error) {
 	dir := filepath.Join(s.Var, "plans")
-	entries, _ := os.ReadDir(dir)
+	entries, err := os.ReadDir(dir)
+	if errors.Is(err, os.ErrNotExist) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
 	var out []planFile
 	for _, e := range entries {
 		id, ok := strings.CutSuffix(e.Name(), ".json")
@@ -140,12 +148,15 @@ func (s *Server) plansOn(name string) []planFile {
 		}
 		pf := planFile{id: id, path: filepath.Join(dir, e.Name())}
 		b, err := os.ReadFile(pf.path)
-		if err != nil || json.Unmarshal(b, &pf.bundle) != nil || pf.bundle.Remote.Name != name {
+		if err != nil {
+			return nil, err
+		}
+		if json.Unmarshal(b, &pf.bundle) != nil || pf.bundle.Remote.Name != name {
 			continue
 		}
 		out = append(out, pf)
 	}
-	return out
+	return out, nil
 }
 
 func destinationsList(_ context.Context, s *Server, _ json.RawMessage) (any, error) {
@@ -171,7 +182,11 @@ func destinationsList(_ context.Context, s *Server, _ json.RawMessage) (any, err
 		if k := r.Options["key_pem"]; k != "" {
 			d.PublicKey, _ = remote.AuthorizedKey(k)
 		}
-		for _, pf := range s.plansOn(name) {
+		plans, err := s.plansOn(name)
+		if err != nil {
+			return nil, err
+		}
+		for _, pf := range plans {
 			d.Plans = append(d.Plans, pf.id)
 		}
 		list = append(list, d)
@@ -331,6 +346,10 @@ func destinationsSave(ctx context.Context, s *Server, params json.RawMessage) (a
 	if err := r.Validate(); err != nil {
 		return nil, invalid(err)
 	}
+	plans, err := s.plansOn(p.Name)
+	if err != nil {
+		return nil, err
+	}
 	if err := os.MkdirAll(filepath.Dir(s.confPath(p.Name)), 0o700); err != nil {
 		return nil, err
 	}
@@ -338,7 +357,7 @@ func destinationsSave(ctx context.Context, s *Server, params json.RawMessage) (a
 		return nil, err
 	}
 	changed := []string{}
-	for _, pf := range s.plansOn(p.Name) {
+	for _, pf := range plans {
 		pf.bundle.Remote = *r.Approved()
 		b, err := pf.bundle.Marshal()
 		if err != nil {
@@ -382,7 +401,11 @@ func destinationsDelete(_ context.Context, s *Server, params json.RawMessage) (a
 	if _, err := s.remote(p.Name); err != nil {
 		return nil, err
 	}
-	if used := s.plansOn(p.Name); len(used) > 0 {
+	used, err := s.plansOn(p.Name)
+	if err != nil {
+		return nil, err
+	}
+	if len(used) > 0 {
 		ids := make([]string, len(used))
 		for i, pf := range used {
 			ids[i] = pf.id

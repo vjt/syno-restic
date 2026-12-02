@@ -26,6 +26,8 @@ type Restic struct {
 	Password string
 	// TmpDir, if set, is TMPDIR for restic and rclone, so their temp files stay in the state dir.
 	TmpDir string
+	// WaitDelay is how long a cancelled restic gets, after SIGINT, before it is killed; zero means 30 s.
+	WaitDelay time.Duration
 	// Log receives restic's stderr and any stdout line that is not JSON.
 	Log io.Writer
 }
@@ -92,7 +94,10 @@ func (r *Restic) command(ctx context.Context, args ...string) *exec.Cmd {
 	}
 	// SIGINT, not SIGKILL: restic exits cleanly and removes its repository lock.
 	cmd.Cancel = func() error { return cmd.Process.Signal(os.Interrupt) }
-	cmd.WaitDelay = 30 * time.Second
+	cmd.WaitDelay = r.WaitDelay
+	if cmd.WaitDelay == 0 {
+		cmd.WaitDelay = 30 * time.Second
+	}
 	return cmd
 }
 

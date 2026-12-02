@@ -1,25 +1,10 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { createApi, ApiError } from "../ui/lib/api.js";
+import { fakeFetch, httpError, networkError } from "./fake-fetch.mjs";
 
 const ok = (data = {}) => ({ success: true, data });
 const fail = (code, key, detail) => ({ success: false, error: { code, key, detail } });
-const httpError = (status) => ({ httpStatus: status });
-
-// A fetch that records every request and answers from a queue: a JSON body with HTTP 200, or httpError(status).
-function fakeFetch(...replies) {
-  const calls = [];
-  async function fetch(url, init = {}) {
-    calls.push({ url, init });
-    const reply = replies.shift();
-    if (reply === undefined) throw new Error(`unexpected request to ${url}`);
-    if (reply.httpStatus) {
-      return { ok: false, status: reply.httpStatus, json: async () => { throw new SyntaxError("not JSON"); } };
-    }
-    return { ok: true, status: 200, json: async () => reply };
-  }
-  return { fetch, calls };
-}
 
 // An api whose session token is "T1" until renew() makes it "T2"; `renewals` counts renew() calls.
 function setup(...replies) {
@@ -65,6 +50,13 @@ test("an HTTP error is ApiError 0", async () => {
   const { api, calls } = setup(httpError(500));
   await assert.rejects(api.call("status"), (err) => err instanceof ApiError && err.code === 0);
   assert.equal(calls.length, 1);
+});
+
+test("a fetch that fails is ApiError 0, no renewal", async () => {
+  const { api, calls, state } = setup(networkError());
+  await assert.rejects(api.call("status"), (err) => err instanceof ApiError && err.code === 0);
+  assert.equal(calls.length, 1);
+  assert.equal(state.renewals, 0);
 });
 
 // Review Focus 1: the DSM session ended while a form was open.

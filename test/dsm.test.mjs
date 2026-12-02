@@ -2,26 +2,11 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { createDsm, DsmError } from "../ui/lib/dsm.js";
+import { fakeFetch, httpError, networkError } from "./fake-fetch.mjs";
 
 const fixture = (name) => JSON.parse(readFileSync(new URL(`fixtures/dsm/${name}`, import.meta.url), "utf8"));
 const ok = (data) => (data === undefined ? { success: true } : { success: true, data });
 const fail = (code) => ({ success: false, error: { code } });
-const httpError = (status) => ({ httpStatus: status });
-
-// A fetch that records every request and answers from a queue: a JSON body with HTTP 200, or httpError(status).
-function fakeFetch(...replies) {
-  const calls = [];
-  async function fetch(url, init = {}) {
-    calls.push({ url, init, form: new URLSearchParams(init.body ?? "") });
-    const reply = replies.shift();
-    if (reply === undefined) throw new Error(`unexpected request to ${url}`);
-    if (reply.httpStatus) {
-      return { ok: false, status: reply.httpStatus, json: async () => { throw new SyntaxError("not JSON"); } };
-    }
-    return { ok: true, status: 200, json: async () => reply };
-  }
-  return { fetch, calls };
-}
 
 // A dsm that has read its token (login.json: "TOKEN"); `calls[0]` is that login.cgi request.
 async function started(...replies) {
@@ -117,6 +102,14 @@ test("an HTTP error is DsmError 0", async () => {
   assert.equal(calls.length, 2);
 });
 
+test("a fetch that fails is DsmError 0, the call not repeated", async () => {
+  const { dsm, calls } = await started(networkError());
+  await assert.rejects(dsm.call("SYNO.Core.TaskScheduler", "list", 3), isDsmError(0));
+  assert.equal(calls.length, 2);
+  const { fetch } = fakeFetch(networkError());
+  await assert.rejects(createDsm({ fetch }).start(), isDsmError(0));
+});
+
 // Review Focus 1: the DSM session ended while a form was open.
 for (const code of [105, 106, 107, 119]) {
   test(`a ${code} reply reads the token again and repeats the call once`, async () => {
@@ -194,12 +187,31 @@ test("planTasks lists root script tasks from list v3, the script without «Run: 
   assertApi(calls[1].form, "SYNO.Core.TaskScheduler", "list", 3);
 });
 
-test("planTasks leaves out a root task of another type and one with no «Run: » action", async () => {
+test("planTasks leaves out a root task of another type and one whose real owner is not root", async () => {
   const list = fixture("tasks-list.json");
   const six = list.data.tasks.find((t) => t.id === 6);
-  list.data.tasks.push({ ...six, id: 2, type: "custom" }, { ...six, id: 3, action: command });
+  list.data.tasks.push({ ...six, id: 2, type: "custom" }, { ...six, id: 3, real_owner: "admin" });
   const { dsm } = await started(list);
   assert.deepEqual((await dsm.planTasks()).map((t) => t.id), [6]);
+});
+
+test("planTasks cuts DSM's action prefix by its shape, whatever the language", async () => {
+  const list = fixture("tasks-list.json");
+  const six = list.data.tasks.find((t) => t.id === 6);
+  list.data.tasks = [
+    { ...six, id: 2, action: `Esegui: ${command}` },
+    { ...six, id: 3, action: `Exécuter : ${command}` },
+  ];
+  list.data.total = 2;
+  const { dsm } = await started(list);
+  assert.deepEqual((await dsm.planTasks()).map((t) => [t.id, t.script]), [[2, command], [3, command]]);
+});
+
+test("planTasks refuses a list shorter than DSM's total", async () => {
+  const list = fixture("tasks-list.json");
+  list.data.total = list.data.tasks.length + 1;
+  const { dsm } = await started(list);
+  await assert.rejects(dsm.planTasks(), isDsmError(0));
 });
 
 test("getTask reads get v4: the schedule as DSM returns it, the script and the notification", async () => {

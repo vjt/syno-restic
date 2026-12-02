@@ -9,7 +9,7 @@ pkg=/var/packages/syno-restic
 src=$pkg/target/bin
 root=/volume1/@syno-restic
 [ "${GITHUB_ACTIONS:-}" = true ] || { echo "CI only: it writes $pkg and $root as root" >&2; exit 2; }
-if [ -e "$pkg" ] || [ -e "$root" ]; then
+if [ -e "$pkg" ] || [ -L "$pkg" ] || [ -e "$root" ] || [ -L "$root" ]; then
   echo "$pkg or $root already exists" >&2
   exit 2
 fi

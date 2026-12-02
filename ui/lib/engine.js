@@ -28,8 +28,9 @@ export function engineState(engine, status) {
 
 /**
  * The script that installs the package's programs into <stateDir>/bin: copied into bin.new, checked there against
- * engine.json's digests, then renamed. Throws unless the state dir and each digest match their pattern, since root
- * runs what this returns.
+ * engine.json's digests, made 755, then renamed. Until the check a copy keeps its source's mode, so a root-only file
+ * raced in through a symlink stays unreadable. Throws unless the state dir and each digest match their pattern,
+ * since root runs what this returns.
  */
 export function installScript(engine, stateDir) {
   checkStateDir(stateDir);
@@ -52,13 +53,13 @@ for f in syno-restic restic rclone; do
   cp "$src/$f" "$root/bin.new/$f"
 done
 chown -R root:root "$root/bin.new"
-chmod 755 "$root/bin.new" "$root/bin.new"/*
 cd "$root/bin.new"
 cat > SHA256SUMS <<'EOF'
 ${sums.join("\n")}
 EOF
 chmod 644 SHA256SUMS
 sha256sum -c SHA256SUMS || { cd /; rm -rf "$root/bin.new"; exit 1; }
+chmod 755 . syno-restic restic rclone
 cd "$root"
 rm -rf bin.old
 if [ -d bin ]; then mv bin bin.old; fi

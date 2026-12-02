@@ -171,6 +171,9 @@ function openEngineDialog(ctx) {
     } catch (err) {
       message.classList.add("error");
       message.textContent = errorText(err);
+      // A late failure (a status call while polling, the one-off task's deletion) may follow a good install: the
+      // banner shows what status says now.
+      await ctx.refresh();
     } finally {
       busy = false;
       install.disabled = close.disabled = false;

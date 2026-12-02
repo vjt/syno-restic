@@ -794,7 +794,8 @@ Manual, by the controller. Nothing here writes to the state dir or starts a back
   «Add SFTP»: name, host, port (22), user, password or «a key made here»; after Save with a key the public line is
   shown with «add this line to ~/.ssh/authorized_keys on the server», then Test. Error keys map to strings:
   `token_invalid`, `token_no_refresh` («Google gave no refresh token: run the command again and grant the
-  access it asks for»), `remote_failed` (with `detail`), `timeout`, `in_use`, `type_changed`.
+  access it asks for»), `remote_failed` (with `detail`), `restic_failed` (with `detail`: restic's stderr,
+  from `repo.probe`/`repo.init`), `timeout`, `in_use`, `type_changed`.
   When `plans_changed` is not empty: «these plans now wait for approval: …» **[pin]**.
 - `docs/google-drive.md`, in this order: create a Google Cloud project; enable the Google Drive API; consent
   screen «External» and **published to «In production»** (in «Testing» Google expires the refresh token after

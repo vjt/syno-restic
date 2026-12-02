@@ -88,3 +88,20 @@ func TestChildInheritsNice19(t *testing.T) {
 		t.Fatalf("helper: %q, %v", out, err)
 	}
 }
+
+func TestStateDir(t *testing.T) {
+	for in, want := range map[string]string{
+		"/volume2/@appstore/syno-restic":  "/volume2/@syno-restic",
+		"/volume1/@appstore/syno-restic":  "/volume1/@syno-restic",
+		"/volume10/@appstore/syno-restic": "/volume10/@syno-restic",
+	} {
+		if got, err := stateDir(in); err != nil || got != want {
+			t.Errorf("stateDir(%q) = %q, %v; want %q", in, got, err, want)
+		}
+	}
+	for _, in := range []string{"/opt/x", "", "/volume2/@appstore/other", "/volume2/@appstore/syno-restic/x", "volume2/@appstore/syno-restic", "/volumeX/@appstore/syno-restic"} {
+		if got, err := stateDir(in); err == nil {
+			t.Errorf("stateDir(%q) = %q, want an error", in, got)
+		}
+	}
+}

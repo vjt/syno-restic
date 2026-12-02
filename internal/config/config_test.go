@@ -28,8 +28,13 @@ func writeFile(t *testing.T, mode os.FileMode, content string) string {
 	return p
 }
 
+// planJSON is a valid plan plus extra members; the default retention is dropped when extra sets its own.
 func planJSON(extra string) string {
-	return `{"version":1,"plans":[{"id":"docs","repository":"r","sources":["/volume1/docs"],"retention":{"daily":7}` + extra + `}]}`
+	ret := `,"retention":{"daily":7}`
+	if strings.Contains(extra, `"retention"`) {
+		ret = ""
+	}
+	return `{"version":1,"plans":[{"id":"docs","repository":"r","sources":["/volume1/docs"]` + ret + extra + `}]}`
 }
 
 func TestLoadValid(t *testing.T) {

@@ -16,7 +16,8 @@
     {
       "id": "photos-2",
       "repository": "rclone:remote:photos",
-      "sources": ["/volume2/photo"]
+      "sources": ["/volume2/photo"],
+      "retention": {"daily": 3}
     }
   ]
 }

@@ -52,7 +52,7 @@ func TestRunRefusesWritableConfig(t *testing.T) {
 		t.Fatal(err)
 	}
 	cfg := filepath.Join(root, "etc", "config.json")
-	if err := os.WriteFile(cfg, []byte(`{"version":1,"plans":[{"id":"p1","repository":"r","sources":["/volume1/share"]}]}`), 0o600); err != nil {
+	if err := os.WriteFile(cfg, []byte(`{"version":1,"plans":[{"id":"p1","repository":"r","sources":["/volume1/share"],"retention":{"daily":7}}]}`), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	if err := os.Chmod(cfg, 0o664); err != nil {

@@ -74,8 +74,8 @@ func hasSeq(args []string, want ...string) bool {
 	return false
 }
 
-const okScript = `{"message_type":"status","percent_done":0.1}
-{"message_type":"status","percent_done":0.5}
+const okScript = `{"message_type":"status","percent_done":0.1,"bytes_done":10}
+{"message_type":"status","percent_done":0.5,"bytes_done":50}
 not json at all
 {"message_type":"summary","files_new":3,"files_changed":2,"files_unmodified":10,"data_added":1234,"total_bytes_processed":99999,"total_duration":1.5,"snapshot_id":"abc123"}
 `
@@ -345,4 +345,18 @@ func abs(t *testing.T, p string) string {
 		t.Fatal(err)
 	}
 	return a
+}
+
+func TestBackupStatusOnlyOnProgress(t *testing.T) {
+	same := `{"message_type":"status","percent_done":0.1,"total_files":5,"files_done":1,"total_bytes":100,"bytes_done":10}` + "\n"
+	adv := `{"message_type":"status","percent_done":0.2,"total_files":5,"files_done":2,"total_bytes":100,"bytes_done":10}` + "\n"
+	script := same + same + same + adv + `{"message_type":"summary","snapshot_id":"abc"}` + "\n"
+	r, _, _ := fake(t, script, "0", "")
+	n := 0
+	if _, err := r.Backup(context.Background(), plan(), nil, func() { n++ }); err != nil {
+		t.Fatal(err)
+	}
+	if n != 2 {
+		t.Errorf("onStatus called %d times, want 2 (first line, then the advance)", n)
+	}
 }

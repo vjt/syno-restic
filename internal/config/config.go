@@ -61,6 +61,8 @@ var StatOwner = func(fi os.FileInfo) (uint32, bool) {
 var (
 	planIDRe = regexp.MustCompile(`^[a-z0-9-]{1,32}$`)
 	volumeRe = regexp.MustCompile(`^volume[0-9]+$`)
+	// sizeRe is restic's size syntax (ui.ParseBytes): digits, then an optional unit.
+	sizeRe = regexp.MustCompile(`^[0-9]+[bBkKmMgGtT]?$`)
 )
 
 func refuse(format string, args ...any) error {
@@ -149,10 +151,11 @@ func (p *Plan) validate() error {
 	if len(p.Sources) == 0 {
 		return refuse("plan %q: sources is empty", p.ID)
 	}
-	for _, s := range p.Sources {
+	for i, s := range p.Sources {
 		if err := checkSource(s); err != nil {
 			return refuse("plan %q: source %q: %v", p.ID, s, err)
 		}
+		p.Sources[i] = filepath.Clean(s) // what was validated is what is used
 	}
 	for _, e := range p.Excludes {
 		if e == "" {
@@ -162,14 +165,28 @@ func (p *Plan) validate() error {
 	if p.UploadLimitKiB < 0 {
 		return refuse("plan %q: upload_limit_kib %d is negative", p.ID, p.UploadLimitKiB)
 	}
+	if p.PruneMaxRepack != "" && !sizeRe.MatchString(p.PruneMaxRepack) {
+		return refuse("plan %q: prune_max_repack %q: want a size such as 500M or 5G", p.ID, p.PruneMaxRepack)
+	}
 	r := p.Retention
-	for name, n := range map[string]int{"daily": r.Daily, "weekly": r.Weekly, "monthly": r.Monthly, "yearly": r.Yearly} {
-		if n < -1 {
-			return refuse("plan %q: retention.%s %d is below -1", p.ID, name, n)
+	counts := []struct {
+		name string
+		n    int
+	}{{"daily", r.Daily}, {"weekly", r.Weekly}, {"monthly", r.Monthly}, {"yearly", r.Yearly}}
+	kept := false
+	for _, c := range counts {
+		if c.n < -1 {
+			return refuse("plan %q: retention.%s %d is below -1", p.ID, c.name, c.n)
 		}
-		if r.KeepAll && n != 0 {
-			return refuse("plan %q: retention.keep_all is ambiguous with retention.%s %d", p.ID, name, n)
+		if r.KeepAll && c.n != 0 {
+			return refuse("plan %q: retention.keep_all is ambiguous with retention.%s %d", p.ID, c.name, c.n)
 		}
+		if c.n != 0 {
+			kept = true
+		}
+	}
+	if !kept && !r.KeepAll {
+		return refuse("plan %q: retention keeps nothing: set a keep count (daily, weekly, monthly, yearly) or keep_all", p.ID)
 	}
 	return nil
 }

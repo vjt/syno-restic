@@ -29,7 +29,7 @@ func writeFile(t *testing.T, mode os.FileMode, content string) string {
 }
 
 func planJSON(extra string) string {
-	return `{"version":1,"plans":[{"id":"docs","repository":"r","sources":["/volume1/docs"]` + extra + `}]}`
+	return `{"version":1,"plans":[{"id":"docs","repository":"r","sources":["/volume1/docs"],"retention":{"daily":7}` + extra + `}]}`
 }
 
 func TestLoadValid(t *testing.T) {
@@ -79,6 +79,9 @@ func TestLoadRefused(t *testing.T) {
 		{"empty exclude", planJSON(`,"excludes":["a",""]`), "exclude"},
 		{"negative upload limit", planJSON(`,"upload_limit_kib":-1`), "upload_limit_kib"},
 		{"retention below -1", planJSON(`,"retention":{"daily":-2}`), "daily"},
+		{"all-zero retention", planJSON(`,"retention":{}`), "keep_all"},
+		{"bad max repack", planJSON(`,"prune_max_repack":"5 gigs"`), "prune_max_repack"},
+		{"max repack sign", planJSON(`,"prune_max_repack":"-5G"`), "prune_max_repack"},
 		{"keep_all with count", planJSON(`,"retention":{"keep_all":true,"daily":3}`), "keep_all"},
 		{"duplicate ids", `{"version":1,"plans":[` +
 			`{"id":"docs","repository":"r","sources":["/volume1/docs"]},` +
@@ -224,5 +227,34 @@ func TestCheckSecretMissing(t *testing.T) {
 	fakeOwner(t, 0)
 	if err := CheckSecret(filepath.Join(t.TempDir(), "absent")); !errors.Is(err, ErrRefused) {
 		t.Errorf("want ErrRefused, got %v", err)
+	}
+}
+
+func TestPruneMaxRepackAccepted(t *testing.T) {
+	fakeOwner(t, 0)
+	for _, v := range []string{"", "500", "500k", "5G", "1t", "10M"} {
+		if _, err := Load(writeFile(t, 0o600, planJSON(`,"prune_max_repack":"`+v+`"`))); err != nil {
+			t.Errorf("prune_max_repack %q: %v", v, err)
+		}
+	}
+}
+
+func TestSourcesStoredClean(t *testing.T) {
+	fakeOwner(t, 0)
+	for src, want := range map[string]string{
+		"/volume1/docs/":           "/volume1/docs",
+		"/volume1//docs":           "/volume1/docs",
+		"/volume1/x/../docs":       "/volume1/docs",
+		"/volume1/@appdata/app/./": "/volume1/@appdata/app",
+	} {
+		body := strings.Replace(planJSON(""), `/volume1/docs`, src, 1)
+		c, err := Load(writeFile(t, 0o600, body))
+		if err != nil {
+			t.Errorf("%q: %v", src, err)
+			continue
+		}
+		if got := c.Plans[0].Sources[0]; got != want {
+			t.Errorf("%q loaded as %q, want %q", src, got, want)
+		}
 	}
 }

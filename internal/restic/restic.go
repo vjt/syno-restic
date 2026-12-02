@@ -115,8 +115,16 @@ type message struct {
 		Message string `json:"message"`
 	} `json:"error"`
 	Item string `json:"item"`
+	// status: the counters that show restic is moving, not merely alive.
+	TotalFiles  uint64 `json:"total_files"`
+	FilesDone   uint64 `json:"files_done"`
+	StatusBytes uint64 `json:"total_bytes"`
+	BytesDone   uint64 `json:"bytes_done"`
 	Summary
 }
+
+// progress is the part of a status line that advances while restic works.
+type progress struct{ totalFiles, filesDone, totalBytes, bytesDone uint64 }
 
 func newScanner(r io.Reader) *bufio.Scanner {
 	sc := bufio.NewScanner(r)
@@ -125,7 +133,7 @@ func newScanner(r io.Reader) *bufio.Scanner {
 }
 
 // Backup runs `restic backup --json` for the plan's sources plus extra, calling
-// onStatus (if not nil) on every status line. Exit 0 or 3 with a summary
+// onStatus (if not nil) on every status line whose counters differ from the previous one. Exit 0 or 3 with a summary
 // returns it with a nil error; any other outcome returns the partial summary
 // (never nil) and an error naming the exit code.
 //
@@ -191,6 +199,8 @@ func (r *Restic) Backup(ctx context.Context, plan *config.Plan, extra []string, 
 	}()
 
 	gotSummary := false
+	var last progress
+	seenStatus := false
 	sc := newScanner(out)
 	for sc.Scan() {
 		line := sc.Bytes()
@@ -201,9 +211,13 @@ func (r *Restic) Backup(ctx context.Context, plan *config.Plan, extra []string, 
 		}
 		switch m.MessageType {
 		case "status":
-			if onStatus != nil {
+			// restic prints a status line every ~100 ms, moving or not: only a
+			// counter that advanced is progress (the first line counts).
+			cur := progress{m.TotalFiles, m.FilesDone, m.StatusBytes, m.BytesDone}
+			if onStatus != nil && (!seenStatus || cur != last) {
 				onStatus()
 			}
+			last, seenStatus = cur, true
 		case "summary":
 			*sum = m.Summary
 			gotSummary = true

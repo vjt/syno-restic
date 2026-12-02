@@ -8,7 +8,7 @@ git push -q origin "$branch:refs/heads/$branch"
 repo=$(gh repo view --json nameWithOwner -q .nameWithOwner)
 id=""
 for _ in $(seq 200); do
-  id=$(gh run list -R "$repo" --commit "$sha" --workflow ci --json databaseId -q '.[0].databaseId' 2>/dev/null || true)
+  id=$(gh api "repos/$repo/actions/runs?per_page=30" -q ".workflow_runs[] | select(.head_sha == \"$sha\" and .name == \"ci\") | .id" 2>/dev/null | head -1 || true)
   [ -n "$id" ] && break
   sleep 3
 done

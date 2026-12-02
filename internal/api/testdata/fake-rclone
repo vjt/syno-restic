@@ -1,0 +1,9 @@
+#!/bin/sh
+# Test double for rclone. FAKE_RCLONE_ARGS: file receiving argv (one per line).
+# `obscure -` prints "obscured:" and its stdin. FAKE_RCLONE_STDERR: text for stderr.
+# FAKE_RCLONE_SLEEP: seconds to sleep before answering. FAKE_RCLONE_EXIT: exit status (default 0).
+[ -n "$FAKE_RCLONE_ARGS" ] && printf '%s\n' "$@" > "$FAKE_RCLONE_ARGS"
+[ -n "$FAKE_RCLONE_SLEEP" ] && exec sleep "$FAKE_RCLONE_SLEEP"
+if [ "$1" = obscure ]; then printf 'obscured:%s\n' "$(cat)"; fi
+[ -n "$FAKE_RCLONE_STDERR" ] && printf '%s\n' "$FAKE_RCLONE_STDERR" >&2
+exit "${FAKE_RCLONE_EXIT:-0}"

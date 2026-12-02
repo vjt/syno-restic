@@ -260,7 +260,9 @@ func TestKitDraft(t *testing.T) {
 	// Nothing in plans/: a draft is built from its own parameters, with no sources and no validation of the plan.
 	_, text := kitText(t, s, map[string]any{"id": "new", "name": "", "destination": "offsite", "path": "backups/new",
 		"password": "pw one"})
-	for _, want := range []string{"Repository: rclone:offsite:backups/new", "Password: pw one", "[offsite]", "key_pem = "} {
+	for _, want := range []string{"Repository: rclone:offsite:backups/new", "Password: pw one", "[offsite]", "key_pem = ",
+		"RCLONE_CONFIG=rclone.conf restic -r rclone:offsite:backups/new snapshots",
+		"RCLONE_CONFIG=rclone.conf restic -r rclone:offsite:backups/new restore latest --target ./restored"} {
 		if !strings.Contains(text, want) {
 			t.Errorf("kit lacks %q", want)
 		}

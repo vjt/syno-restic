@@ -75,11 +75,12 @@ func (r *Restic) log() io.Writer {
 }
 
 func (r *Restic) command(ctx context.Context, args ...string) *exec.Cmd {
-	full := []string{"-r", r.Repo,
+	full := []string{
+		"-r", r.Repo,
 		"--cache-dir", r.CacheDir,
 		"-o", "rclone.program=" + r.Rclone,
 		"--pack-size", packSizeMiB, // as the shell version: fewer, larger files on Google Drive
-	)
+	}
 	cmd := exec.CommandContext(ctx, r.Bin, append(full, args...)...)
 	cmd.Env = append(os.Environ(),
 		"RCLONE_CONFIG="+r.RcloneConfig,

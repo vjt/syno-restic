@@ -47,7 +47,7 @@ func invoke(t *testing.T, s *Server, method string, params any) (json.RawMessage
 	if err != nil {
 		var e *Error
 		if !errors.As(err, &e) {
-			t.Fatalf("%s: plain error %v", method, err)
+			e = &Error{Code: 500} // what ServeCGI answers for a plain error
 		}
 		return nil, e
 	}

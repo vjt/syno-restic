@@ -5,6 +5,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 )
 
 func repoParams(password string) map[string]any {
@@ -96,5 +97,17 @@ func TestResticHelper(t *testing.T) {
 		r.Rclone != filepath.Join(s.Bin, "rclone") || r.CacheDir != filepath.Join(s.Var, "cache") ||
 		r.RcloneConfig != filepath.Join(s.Var, "remotes", "offsite.conf") {
 		t.Fatalf("%+v", r)
+	}
+}
+
+func TestProbeTimeoutIsPromptWhenResticIgnoresSIGINT(t *testing.T) {
+	s := newServer(t)
+	mustOK(t, s, "destinations.save", sftpParams("offsite", "password", "hunter2"))
+	s.Timeout = 50 * time.Millisecond
+	setenv(t, "FAKE_RESTIC_ARGS", filepath.Join(t.TempDir(), "args"), "FAKE_RESTIC_IGNORE_INT", "30")
+	start := time.Now()
+	mustFail(t, s, "repo.probe", repoParams("pw"), 504, "timeout")
+	if d := time.Since(start); d > 10*time.Second {
+		t.Fatalf("answered after %v", d)
 	}
 }

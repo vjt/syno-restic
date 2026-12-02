@@ -442,3 +442,36 @@ func TestRemoteLookup(t *testing.T) {
 		t.Fatalf("missing: %v", err)
 	}
 }
+
+// breakPlans makes the plans path a regular file, so reading the directory fails even for root.
+func breakPlans(t *testing.T, s *Server) {
+	t.Helper()
+	if err := os.WriteFile(filepath.Join(s.Var, "plans"), []byte("x"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestDeleteFailsClosedWhenPlansCannotBeRead(t *testing.T) {
+	s := newServer(t)
+	mustOK(t, s, "destinations.save", sftpParams("offsite", "password", "hunter2"))
+	breakPlans(t, s)
+	mustFail(t, s, "destinations.delete", map[string]any{"name": "offsite"}, 500, "")
+	if _, err := os.Stat(filepath.Join(s.Var, "remotes", "offsite.conf")); err != nil {
+		t.Fatalf("the destination was deleted: %v", err)
+	}
+}
+
+func TestSaveFailsWhenPlansCannotBeRead(t *testing.T) {
+	s := newServer(t)
+	mustOK(t, s, "destinations.save", sftpParams("offsite", "password", "hunter2"))
+	breakPlans(t, s)
+	p := sftpParams("offsite", "password", "")
+	p["host"] = "new.example"
+	mustFail(t, s, "destinations.save", p, 500, "")
+}
+
+func TestNoPlansDirIsNoPlans(t *testing.T) {
+	s := newServer(t)
+	mustOK(t, s, "destinations.save", sftpParams("offsite", "password", "hunter2"))
+	mustOK(t, s, "destinations.delete", map[string]any{"name": "offsite"})
+}

@@ -5,4 +5,6 @@
 printf '%s\n' "$@" > "$FAKE_RESTIC_ARGS"
 env > "$FAKE_RESTIC_ARGS.env"
 [ -n "$FAKE_RESTIC_STDERR" ] && printf '%s\n' "$FAKE_RESTIC_STDERR" >&2
+# FAKE_RESTIC_IGNORE_INT: seconds to sleep with SIGINT ignored.
+[ -n "$FAKE_RESTIC_IGNORE_INT" ] && { trap '' INT; exec sleep "$FAKE_RESTIC_IGNORE_INT"; }
 exit "${FAKE_RESTIC_EXIT:-0}"

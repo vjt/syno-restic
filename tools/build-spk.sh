@@ -21,6 +21,7 @@ tools/fetch-bins.sh "$goarch" "$work/pkg/bin"
 cp -R ui "$work/pkg/ui"
 
 chmod -R u+rwX,go+rX,go-w "$work/pkg"
+chmod 755 "$work/pkg/ui/api.cgi"
 # shellcheck disable=SC2086
 tar -C "$work/pkg" $own -czf "$work/spk/package.tgz" bin ui
 

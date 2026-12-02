@@ -16,6 +16,11 @@ need "$spk" "$outer" INFO package.tgz conf/privilege conf/resource scripts/start
   scripts/postinst PACKAGE_ICON.PNG PACKAGE_ICON_256.PNG
 inner=$(tar -xOf "$spk" package.tgz | tar -tzf - | sed 's|^\./||')
 need package.tgz "$inner" bin/syno-restic bin/restic bin/rclone ui/index.html ui/api.cgi ui/config ui/images/icon-64.png
+cgimode=$(tar -xOf "$spk" package.tgz | tar -tvzf - | awk '$NF=="ui/api.cgi" || $NF=="./ui/api.cgi" {print $1}')
+case "$cgimode" in
+  -rwxr-xr-x) ;;
+  *) echo "ui/api.cgi is not executable (mode: ${cgimode:-none})" >&2; bad=1 ;;
+esac
 
 info=$(tar -xOf "$spk" INFO)
 arch=$(printf '%s\n' "$info" | sed -n 's/^arch="\(.*\)"$/\1/p')

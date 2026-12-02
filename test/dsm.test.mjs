@@ -1,0 +1,245 @@
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { createDsm, DsmError } from "../ui/lib/dsm.js";
+
+const fixture = (name) => JSON.parse(readFileSync(new URL(`fixtures/dsm/${name}`, import.meta.url), "utf8"));
+const ok = (data) => (data === undefined ? { success: true } : { success: true, data });
+const fail = (code) => ({ success: false, error: { code } });
+const httpError = (status) => ({ httpStatus: status });
+
+// A fetch that records every request and answers from a queue: a JSON body with HTTP 200, or httpError(status).
+function fakeFetch(...replies) {
+  const calls = [];
+  async function fetch(url, init = {}) {
+    calls.push({ url, init, form: new URLSearchParams(init.body ?? "") });
+    const reply = replies.shift();
+    if (reply === undefined) throw new Error(`unexpected request to ${url}`);
+    if (reply.httpStatus) {
+      return { ok: false, status: reply.httpStatus, json: async () => { throw new SyntaxError("not JSON"); } };
+    }
+    return { ok: true, status: 200, json: async () => reply };
+  }
+  return { fetch, calls };
+}
+
+// A dsm that has read its token (login.json: "TOKEN"); `calls[0]` is that login.cgi request.
+async function started(...replies) {
+  const { fetch, calls } = fakeFetch(fixture("login.json"), ...replies);
+  const dsm = createDsm({ fetch });
+  await dsm.start();
+  return { dsm, calls };
+}
+
+// The parameters of a recorded entry.cgi request other than api, method and version, JSON-decoded.
+function params(form) {
+  const out = {};
+  for (const [k, v] of form) if (!["api", "method", "version"].includes(k)) out[k] = JSON.parse(v);
+  return out;
+}
+
+function assertApi(form, api, method, version) {
+  assert.equal(form.get("api"), api);
+  assert.equal(form.get("method"), method);
+  assert.equal(form.get("version"), String(version));
+}
+
+const isDsmError = (code) => (err) => err instanceof DsmError && err.code === code;
+
+const command = `/volume1/@syno-restic/bin/syno-restic run backup docs --sha256 ${"a".repeat(64)}`;
+const spec = {
+  name: "syno-restic: Documents",
+  enable: true,
+  schedule: fixture("task-get.json").data.schedule,
+  script: command,
+  notify: { enable: true, mail: "admin@example.com", onlyOnError: false },
+};
+const specParams = {
+  name: "syno-restic: Documents",
+  owner: "root",
+  enable: true,
+  type: "script",
+  schedule: spec.schedule,
+  extra: { script: command, notify_enable: true, notify_if_error: false, notify_mail: "admin@example.com" },
+  SynoConfirmPWToken: "CONFIRM",
+};
+
+test("start reads the session's SynoToken from login.cgi and every call sends it", async () => {
+  const { dsm, calls } = await started(ok({ tasks: [] }));
+  assert.equal(calls[0].url, "/webman/login.cgi");
+  assert.equal(calls[0].init.method ?? "GET", "GET");
+  assert.equal(calls[0].init.credentials, "same-origin");
+  assert.equal(dsm.token(), "TOKEN");
+  await dsm.call("SYNO.Core.TaskScheduler", "list", 3);
+  const { url, init } = calls[1];
+  assert.equal(url, "/webapi/entry.cgi");
+  assert.equal(init.method, "POST");
+  assert.equal(init.credentials, "same-origin");
+  assert.equal(init.headers["Content-Type"], "application/x-www-form-urlencoded");
+  assert.equal(init.headers["X-SYNO-TOKEN"], "TOKEN");
+});
+
+test("start without a DSM session is DsmError 119", async () => {
+  const { fetch } = fakeFetch(fixture("login-nosession.json"));
+  const dsm = createDsm({ fetch });
+  await assert.rejects(dsm.start(), isDsmError(119));
+  assert.equal(dsm.token(), "");
+});
+
+test("call JSON-encodes every value but api, method and version", async () => {
+  const { dsm, calls } = await started(ok({}));
+  await dsm.call("SYNO.Core.TaskScheduler.Root", "create", 4, { owner: "root", enable: false, tasks: [{ id: 6 }] });
+  const raw = calls[1].init.body;
+  assert.match(raw, /(^|&)api=SYNO\.Core\.TaskScheduler\.Root(&|$)/);
+  assert.match(raw, /(^|&)method=create(&|$)/);
+  assert.match(raw, /(^|&)version=4(&|$)/);
+  assert.match(raw, /(^|&)owner=%22root%22(&|$)/);
+  assert.match(raw, /(^|&)enable=false(&|$)/);
+  assert.match(raw, /(^|&)tasks=%5B%7B%22id%22%3A6%7D%5D(&|$)/);
+});
+
+test("call returns data, or {} when DSM sends none", async () => {
+  const { dsm } = await started(ok({ id: 6 }), ok());
+  assert.deepEqual(await dsm.call("SYNO.Core.TaskScheduler", "get", 4, { id: 6 }), { id: 6 });
+  assert.deepEqual(await dsm.call("SYNO.Core.TaskScheduler", "run", 2, { tasks: [] }), {});
+});
+
+test("an error reply is a DsmError with DSM's code, after one request", async () => {
+  const { dsm, calls } = await started(fail(152));
+  await assert.rejects(dsm.createTask(spec, "CONFIRM"), isDsmError(152));
+  assert.equal(calls.length, 2);
+});
+
+test("an HTTP error is DsmError 0", async () => {
+  const { dsm, calls } = await started(httpError(500));
+  await assert.rejects(dsm.call("SYNO.Core.TaskScheduler", "list", 3), isDsmError(0));
+  assert.equal(calls.length, 2);
+});
+
+// Review Focus 1: the DSM session ended while a form was open.
+for (const code of [105, 106, 107, 119]) {
+  test(`a ${code} reply reads the token again and repeats the call once`, async () => {
+    const { fetch, calls } = fakeFetch(
+      { SynoToken: "OLD", result: "success", success: true },
+      fail(code),
+      fixture("login.json"),
+      ok({ tasks: [] }),
+    );
+    const dsm = createDsm({ fetch });
+    await dsm.start();
+    assert.deepEqual(await dsm.call("SYNO.Core.TaskScheduler", "list", 3), { tasks: [] });
+    const after = calls.slice(1);
+    assert.equal(after.length, 3);
+    assert.equal(after[0].init.headers["X-SYNO-TOKEN"], "OLD");
+    assert.equal(after[1].url, "/webman/login.cgi");
+    assert.equal(after[2].url, "/webapi/entry.cgi");
+    assertApi(after[2].form, "SYNO.Core.TaskScheduler", "list", 3);
+    assert.equal(after[2].init.headers["X-SYNO-TOKEN"], "TOKEN");
+    assert.equal(dsm.token(), "TOKEN");
+  });
+}
+
+test("a 119 with the session gone is DsmError 119, the call not repeated", async () => {
+  const { dsm, calls } = await started(fail(119), fixture("login-nosession.json"));
+  await assert.rejects(dsm.call("SYNO.Core.TaskScheduler", "list", 3), isDsmError(119));
+  assert.equal(calls.length, 3);
+  assert.equal(calls[2].url, "/webman/login.cgi");
+});
+
+test("a session error on the repeated call is not retried again", async () => {
+  const { dsm, calls } = await started(fail(119), fixture("login.json"), fail(119));
+  await assert.rejects(dsm.call("SYNO.Core.TaskScheduler", "list", 3), isDsmError(119));
+  assert.equal(calls.length, 4);
+});
+
+test("confirmPassword posts PasswordConfirm auth v2 and returns SynoConfirmPWToken", async () => {
+  const { dsm, calls } = await started(ok({ SynoConfirmPWToken: "CONFIRM" }));
+  assert.equal(await dsm.confirmPassword("pw"), "CONFIRM");
+  assertApi(calls[1].form, "SYNO.Core.User.PasswordConfirm", "auth", 2);
+  assert.deepEqual(params(calls[1].form), { password: "pw" });
+});
+
+test("createTask posts TaskScheduler.Root create v4: a root script task, its notification, the token", async () => {
+  const { dsm, calls } = await started(ok({ id: 6 }));
+  assert.equal(await dsm.createTask(spec, "CONFIRM"), 6);
+  assertApi(calls[1].form, "SYNO.Core.TaskScheduler.Root", "create", 4);
+  assert.deepEqual(params(calls[1].form), specParams);
+});
+
+test("setTask posts TaskScheduler.Root set v4 with the task's id", async () => {
+  const { dsm, calls } = await started(ok());
+  await dsm.setTask(6, spec, "CONFIRM");
+  assertApi(calls[1].form, "SYNO.Core.TaskScheduler.Root", "set", 4);
+  assert.deepEqual(params(calls[1].form), { id: 6, ...specParams });
+});
+
+test("runTask and deleteTask post TaskScheduler v2 with the root task", async () => {
+  const { dsm, calls } = await started(ok(), ok());
+  await dsm.runTask(6);
+  await dsm.deleteTask(6);
+  assertApi(calls[1].form, "SYNO.Core.TaskScheduler", "run", 2);
+  assertApi(calls[2].form, "SYNO.Core.TaskScheduler", "delete", 2);
+  for (const { form } of calls.slice(1)) {
+    assert.equal(form.get("tasks"), '[{"id":6,"real_owner":"root"}]');
+    assert.deepEqual([...form.keys()].sort(), ["api", "method", "tasks", "version"]);
+  }
+});
+
+test("planTasks lists root script tasks from list v3, the script without «Run: »", async () => {
+  const { dsm, calls } = await started(fixture("tasks-list.json"));
+  assert.deepEqual(await dsm.planTasks(), [
+    { id: 6, name: "syno-restic: Documents", enable: true, nextRun: "2026-12-03 03:00", script: command },
+  ]);
+  assertApi(calls[1].form, "SYNO.Core.TaskScheduler", "list", 3);
+});
+
+test("planTasks leaves out a root task of another type and one with no «Run: » action", async () => {
+  const list = fixture("tasks-list.json");
+  const six = list.data.tasks.find((t) => t.id === 6);
+  list.data.tasks.push({ ...six, id: 2, type: "custom" }, { ...six, id: 3, action: command });
+  const { dsm } = await started(list);
+  assert.deepEqual((await dsm.planTasks()).map((t) => t.id), [6]);
+});
+
+test("getTask reads get v4: the schedule as DSM returns it, the script and the notification", async () => {
+  const reply = fixture("task-get.json");
+  const { dsm, calls } = await started(reply);
+  assert.deepEqual(await dsm.getTask(6), {
+    id: 6,
+    name: "syno-restic: Documents",
+    enable: true,
+    schedule: reply.data.schedule,
+    script: command,
+    notify: { enable: true, mail: "admin@example.com", onlyOnError: true },
+  });
+  assertApi(calls[1].form, "SYNO.Core.TaskScheduler", "get", 4);
+  assert.deepEqual(params(calls[1].form), { id: 6 });
+});
+
+test("getTask maps notify_enable and notify_if_error each to its own field", async () => {
+  const reply = fixture("task-get.json");
+  Object.assign(reply.data.extra, { notify_enable: false, notify_if_error: true, notify_mail: "" });
+  const { dsm } = await started(reply);
+  assert.deepEqual((await dsm.getTask(6)).notify, { enable: false, mail: "", onlyOnError: true });
+});
+
+test("listShares asks list_share v2 for real paths and returns name and real path", async () => {
+  const { dsm, calls } = await started(fixture("shares.json"));
+  const shares = await dsm.listShares();
+  assertApi(calls[1].form, "SYNO.FileStation.List", "list_share", 2);
+  assert.deepEqual(params(calls[1].form), { additional: ["real_path"] });
+  assert.deepEqual(shares[0], { name: "docs", path: "/volume1/docs" });
+  assert.equal(shares.length, 4);
+  for (const s of shares) assert.match(s.path, /^\/volume\d+\//);
+});
+
+test("listDirs asks list v2 for the folders of a virtual path, with their real paths", async () => {
+  const { dsm, calls } = await started(fixture("dirs.json"));
+  const dirs = await dsm.listDirs("/docs");
+  assertApi(calls[1].form, "SYNO.FileStation.List", "list", 2);
+  assert.deepEqual(params(calls[1].form), { folder_path: "/docs", filetype: "dir", additional: ["real_path"] });
+  assert.deepEqual(dirs, [
+    { name: "2025", virtual: "/docs/2025", path: "/volume1/docs/2025" },
+    { name: "2026", virtual: "/docs/2026", path: "/volume1/docs/2026" },
+  ]);
+});

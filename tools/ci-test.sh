@@ -14,6 +14,6 @@ for _ in $(seq 200); do
 done
 [ -n "$id" ] || { echo "no CI run for $sha" >&2; exit 2; }
 gh run watch -R "$repo" "$id" --exit-status >/dev/null 2>&1 && rc=0 || rc=$?
-gh run view -R "$repo" "$id" --log 2>/dev/null | sed -n 's/^[^\t]*\t[^\t]*\t[0-9TZ:.-]* //p' | grep -E "^(--- FAIL|FAIL|ok |PASS|panic:|    [a-z_]+\.go:[0-9]+:)" | head -40
+gh run view -R "$repo" "$id" --log 2>/dev/null | sed -n 's/^[^\t]*\t[^\t]*\t[0-9TZ:.-]* //p' | grep -E "^(--- FAIL|FAIL|ok  |PASS|panic:|    [a-z_]+\.go:[0-9]+:|not ok|# (pass|fail) )" | head -40
 echo "ci run $id on $sha: $([ $rc -eq 0 ] && echo PASS || echo FAIL)"
 exit $rc

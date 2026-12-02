@@ -10,7 +10,8 @@ const engine = { version: "0.2.0", arch: "x86_64", files: { "syno-restic": A, re
 const status = (files) => ({ version: "0.2.0", user: "admin", state_dir: "/volume1/@syno-restic", engine: files });
 const withFile = (name, sum) => ({ ...engine, files: { ...engine.files, [name]: sum } });
 
-// The plan's script, byte for byte, for engine's digests and /volume1/@syno-restic.
+// The plan's script for engine's digests and /volume1/@syno-restic, the programs made 755 only once their digests
+// check: until then a copy keeps its source's mode, so a root-only file raced in through a symlink stays unreadable.
 const INSTALL = `#!/bin/sh
 set -eu
 PATH=/sbin:/bin:/usr/sbin:/usr/bin
@@ -27,7 +28,6 @@ for f in syno-restic restic rclone; do
   cp "$src/$f" "$root/bin.new/$f"
 done
 chown -R root:root "$root/bin.new"
-chmod 755 "$root/bin.new" "$root/bin.new"/*
 cd "$root/bin.new"
 cat > SHA256SUMS <<'EOF'
 ${A}  syno-restic
@@ -36,6 +36,7 @@ ${C}  rclone
 EOF
 chmod 644 SHA256SUMS
 sha256sum -c SHA256SUMS || { cd /; rm -rf "$root/bin.new"; exit 1; }
+chmod 755 . syno-restic restic rclone
 cd "$root"
 rm -rf bin.old
 if [ -d bin ]; then mv bin bin.old; fi
@@ -72,6 +73,13 @@ test("installScript is the plan's script with the digests and the state dir fill
   assert.deepEqual(sums, [`${A}  syno-restic`, `${B}  restic`, `${C}  rclone`]);
   assert.ok(script.includes("\nroot='/volume1/@syno-restic'\n"));
   assert.ok(installScript(engine, "/volume2/@syno-restic").includes("\nroot='/volume2/@syno-restic'\n"));
+});
+
+test("installScript widens no mode before the digests check", () => {
+  const lines = installScript(engine, "/volume1/@syno-restic").split("\n");
+  const check = lines.findIndex((line) => line.startsWith("sha256sum -c "));
+  const widen = lines.findIndex((line) => /^chmod 7/.test(line) && !line.includes('"$root"'));
+  assert.ok(check > 0 && widen > check, `chmod 755 at line ${widen}, sha256sum -c at line ${check}`);
 });
 
 test("installScript refuses a state dir that is not /volumeN/@syno-restic", () => {

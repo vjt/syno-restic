@@ -1,6 +1,7 @@
 #!/bin/sh
-# Checks a built .spk: layout, INFO, that the three binaries match INFO's arch, and that ui/engine.json names INFO's
-# version and arch and the binaries' digests. Exits non-zero naming each problem.
+# Checks a built .spk: layout, INFO, that the three binaries match INFO's arch, that ui/engine.json names INFO's
+# version and arch and the binaries' digests, and that the lifecycle scripts make the package's var dir 0700.
+# Exits non-zero naming each problem.
 set -eu
 spk=${1:?usage: tools/check-spk.sh <file.spk>}
 [ -f "$spk" ] || { echo "no such file: $spk" >&2; exit 1; }
@@ -55,6 +56,23 @@ for b in syno-restic restic rclone; do
   want=$(printf '%s\n' "$engine" | sed -n "s/.*\"$b\":\"\([0-9a-f]\{64\}\)\".*/\1/p")
   got=$(sha256sum "$work/bin/$b" | cut -d' ' -f1)
   [ "$want" = "$got" ] || { echo "ui/engine.json: $b is ${want:-missing}, bin/$b hashes to $got" >&2; bad=1; }
+done
+# DSM creates the package's var dir 0755: postinst, postupgrade and `start-stop-status start` make it 0700, run on a
+# stand-in dir as DSM runs them (as the package user, SYNOPKG_PKGVAR naming the dir), and fail when it is not set.
+# shellcheck disable=SC2012,SC2086 # ls on a dir made here; $arg is empty or one word
+for script in postinst postupgrade 'start-stop-status start'; do
+  file=${script%% *}
+  arg=${script#"$file"}
+  tar -xOf "$spk" "scripts/$file" > "$work/script"
+  mkdir -m 755 "$work/var"
+  SYNOPKG_PKGVAR="$work/var" sh "$work/script" $arg >/dev/null 2>&1 || { echo "scripts/$script failed" >&2; bad=1; }
+  mode=$(ls -ld "$work/var" | cut -c1-10)
+  [ "$mode" = drwx------ ] || { echo "scripts/$script leaves var $mode, want drwx------" >&2; bad=1; }
+  rmdir "$work/var"
+  if SYNOPKG_PKGVAR='' sh "$work/script" $arg >/dev/null 2>&1; then
+    echo "scripts/$script succeeds without SYNOPKG_PKGVAR" >&2
+    bad=1
+  fi
 done
 [ "$bad" -eq 0 ] && echo "ok: $spk"
 exit "$bad"

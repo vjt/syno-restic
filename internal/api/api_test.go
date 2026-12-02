@@ -127,10 +127,10 @@ func TestRefusalsBeforeTheGate(t *testing.T) {
 			g := &fakeGate{user: "alice"}
 			r := goodRequest("status", "{}")
 			tc.mut(&r)
-			e, out, read := serve(t, testServer(g), r)
+			e, out, _ := serve(t, testServer(g), r)
 			wantCode(t, e, 105)
-			if g.calls != 0 || read != 0 {
-				t.Fatalf("gate calls %d, body bytes read %d", g.calls, read)
+			if g.calls != 0 {
+				t.Fatalf("gate calls %d", g.calls)
 			}
 			if strings.Contains(out, `"key"`) || strings.Contains(out, `"detail"`) {
 				t.Fatalf("a refusal says more than the code: %q", out)
@@ -154,10 +154,92 @@ func TestGateDenies(t *testing.T) {
 	handlers["probe"] = func(context.Context, *Server, json.RawMessage) (any, error) { called++; return nil, nil }
 	defer delete(handlers, "probe")
 	g := &fakeGate{deny: true}
-	e, _, read := serve(t, testServer(g), goodRequest("probe", "{}"))
+	e, _, _ := serve(t, testServer(g), goodRequest("probe", "{}"))
 	wantCode(t, e, 105)
-	if called != 0 || read != 0 || g.calls != 1 {
-		t.Fatalf("handler calls %d, body read %d, gate calls %d", called, read, g.calls)
+	if called != 0 || g.calls != 1 {
+		t.Fatalf("handler calls %d, gate calls %d", called, g.calls)
+	}
+}
+
+// TestEarlyRepliesDiscardTheBody: DSM's web server cuts a reply whose request body the CGI left unread, so before
+// any early reply (105, 103, 101) the CGI discards min(CONTENT_LENGTH, 1 MiB) bytes of stdin, never what follows
+// them; a missing, invalid or non-positive length discards nothing. No handler sees them, and the gate still runs
+// only once the header checks pass.
+func TestEarlyRepliesDiscardTheBody(t *testing.T) {
+	called := 0
+	handlers["probe"] = func(context.Context, *Server, json.RawMessage) (any, error) { called++; return nil, nil }
+	defer delete(handlers, "probe")
+	past := strings.Repeat("p", 64) // stdin past CONTENT_LENGTH
+	big := strings.Repeat("x", 2<<20) + past
+	paths := []struct {
+		name       string
+		code       int
+		deny       bool
+		gateCalls  int
+		mutRequest func(*request)
+	}{
+		{"GET", 105, false, 0, func(r *request) { r.method = "GET" }},
+		{"no method", 105, false, 0, func(r *request) { r.method = "" }},
+		{"text/plain", 105, false, 0, func(r *request) { r.ctype = "text/plain" }},
+		{"no content type", 105, false, 0, func(r *request) { r.ctype = "" }},
+		{"form", 105, false, 0, func(r *request) { r.ctype = "application/x-www-form-urlencoded" }},
+		{"no token", 105, false, 0, func(r *request) { r.token = "" }},
+		{"gate denies", 105, true, 1, func(*request) {}},
+		{"bad method name", 103, false, 1, func(r *request) { r.query = "method=Status" }},
+		{"unknown method", 103, false, 1, func(r *request) { r.query = "method=nope" }},
+		{"not an object", 101, false, 1, func(*request) {}},
+	}
+	lengths := []struct {
+		length, stdin string
+		want          int
+	}{
+		{"7", "[1,2,3]" + past, 7},
+		{"1048576", big, 1 << 20},
+		{"1048577", big, 1 << 20},
+		{"2097152", big, 1 << 20},
+		{"", "[1,2,3]" + past, 0},
+		{"abc", "[1,2,3]" + past, 0},
+		{"-5", "[1,2,3]" + past, 0},
+		{"0", "[1,2,3]" + past, 0},
+	}
+	for _, p := range paths {
+		for _, l := range lengths {
+			t.Run(p.name+"/length "+l.length, func(t *testing.T) {
+				called = 0
+				g := &fakeGate{user: "alice", deny: p.deny}
+				r := goodRequest("probe", l.stdin)
+				r.length = l.length
+				p.mutRequest(&r)
+				var e envelope
+				var read int
+				if l.length == "" {
+					e, _, read = serveNoLength(t, testServer(g), r)
+				} else {
+					e, _, read = serve(t, testServer(g), r)
+				}
+				wantCode(t, e, p.code)
+				if read != l.want || called != 0 || g.calls != p.gateCalls {
+					t.Fatalf("body bytes consumed %d want %d, handler calls %d, gate calls %d want %d",
+						read, l.want, called, g.calls, p.gateCalls)
+				}
+			})
+		}
+	}
+}
+
+// TestSuccessReadsExactlyTheBody: the handler gets the CONTENT_LENGTH bytes, up to 1 MiB, and nothing after them
+// is consumed.
+func TestSuccessReadsExactlyTheBody(t *testing.T) {
+	handlers["size"] = func(_ context.Context, _ *Server, p json.RawMessage) (any, error) { return len(p), nil }
+	defer delete(handlers, "size")
+	past := strings.Repeat("p", 64)
+	for _, obj := range []string{`{"a":1}`, `{"a":"` + strings.Repeat("x", 1<<20-8) + `"}`} {
+		r := goodRequest("size", obj+past)
+		r.length = itoa(len(obj))
+		e, _, read := serve(t, testServer(&fakeGate{user: "alice"}), r)
+		if !e.Success || string(e.Data) != itoa(len(obj)) || read != len(obj) {
+			t.Fatalf("length %d: %+v %s, consumed %d", len(obj), e, e.Data, read)
+		}
 	}
 }
 
@@ -191,18 +273,12 @@ func TestBody(t *testing.T) {
 				r.length = ""
 			}
 			var e envelope
-			var read int
 			if tc.length == "-" {
-				e, _, read = serveNoLength(t, testServer(g), r)
+				e, _, _ = serveNoLength(t, testServer(g), r)
 			} else {
-				e, _, read = serve(t, testServer(g), r)
+				e, _, _ = serve(t, testServer(g), r)
 			}
 			wantCode(t, e, 101)
-			if tc.length == "2097152" || tc.length == "1048577" {
-				if read != 0 {
-					t.Fatalf("read %d bytes of an oversized body", read)
-				}
-			}
 		})
 	}
 }

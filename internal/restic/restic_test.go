@@ -3,6 +3,7 @@ package restic
 import (
 	"bytes"
 	"context"
+	"errors"
 	"os"
 	"path/filepath"
 	"strings"
@@ -358,5 +359,109 @@ func TestBackupStatusOnlyOnProgress(t *testing.T) {
 	}
 	if n != 2 {
 		t.Errorf("onStatus called %d times, want 2 (first line, then the advance)", n)
+	}
+}
+
+func TestForgetGroupsByHostAndTags(t *testing.T) {
+	r, argsFile, _ := fake(t, "", "0", "")
+	if err := r.Forget(context.Background(), plan(), "nas"); err != nil {
+		t.Fatal(err)
+	}
+	if args := argv(t, argsFile); !hasSeq(args, "--group-by", "host,tags") {
+		t.Errorf("argv %q lacks --group-by host,tags", args)
+	}
+}
+
+func TestPasswordGoesInTheEnvironment(t *testing.T) {
+	r, argsFile, _ := fake(t, "", "0", "")
+	r.Password = "pw"
+	if err := r.Unlock(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	for _, a := range argv(t, argsFile) {
+		if a == "--password-file" || a == "pw" {
+			t.Errorf("argv carries %q", a)
+		}
+	}
+	env, err := os.ReadFile(argsFile + ".env")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains("\n"+string(env), "\nRESTIC_PASSWORD=pw\n") {
+		t.Errorf("environment lacks RESTIC_PASSWORD=pw")
+	}
+}
+
+func TestPasswordFileWhenNoPassword(t *testing.T) {
+	r, argsFile, _ := fake(t, "", "0", "")
+	if err := r.Unlock(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	if args := argv(t, argsFile); !hasSeq(args, "--password-file", "/root/etc/p1/password") {
+		t.Errorf("argv %q lacks --password-file", args)
+	}
+}
+
+func TestCatConfigExitCodes(t *testing.T) {
+	for _, c := range []struct {
+		exit   string
+		stderr string
+		is     error
+		text   string
+	}{
+		{"10", "", ErrNoRepository, ""},
+		{"12", "", ErrWrongPassword, ""},
+		{"1", "boom", nil, "boom"},
+	} {
+		r, argsFile, _ := fake(t, "", c.exit, c.stderr)
+		err := r.CatConfig(context.Background())
+		if err == nil {
+			t.Fatalf("exit %s: nil error", c.exit)
+		}
+		if c.is != nil && !errors.Is(err, c.is) {
+			t.Errorf("exit %s: err = %v, want %v", c.exit, err, c.is)
+		}
+		if c.is == nil && (errors.Is(err, ErrNoRepository) || errors.Is(err, ErrWrongPassword)) {
+			t.Errorf("exit %s: err = %v matches a sentinel", c.exit, err)
+		}
+		if !strings.Contains(err.Error(), c.text) {
+			t.Errorf("exit %s: err = %v, want %q", c.exit, err, c.text)
+		}
+		if args := argv(t, argsFile); !hasSeq(args, "cat", "config") {
+			t.Errorf("argv %q lacks cat config", args)
+		}
+	}
+}
+
+func TestCatConfigOK(t *testing.T) {
+	r, _, log := fake(t, "{\"id\":\"x\"}\n", "0", "")
+	if err := r.CatConfig(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	if log.Len() != 0 {
+		t.Errorf("log = %q: stdout must be discarded", log.String())
+	}
+}
+
+func TestErrorCarriesLastFiveStderrLines(t *testing.T) {
+	r, _, _ := fake(t, "", "1", "l1\nl2\nl3\nl4\nl5\nl6\nl7")
+	err := r.CatConfig(context.Background())
+	if err == nil || strings.Contains(err.Error(), "l2") || !strings.Contains(err.Error(), "l3") || !strings.Contains(err.Error(), "l7") {
+		t.Fatalf("err = %v", err)
+	}
+}
+
+func TestInit(t *testing.T) {
+	r, argsFile, _ := fake(t, "", "0", "")
+	if err := r.Init(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	args := argv(t, argsFile)
+	if args[len(args)-1] != "init" {
+		t.Errorf("argv %q does not end with init", args)
+	}
+	r, _, _ = fake(t, "", "1", "no")
+	if err := r.Init(context.Background()); err == nil {
+		t.Fatal("init exit 1: nil error")
 	}
 }

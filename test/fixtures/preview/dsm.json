@@ -1,0 +1,7 @@
+{
+  "login": {"SynoToken": "TOKEN", "result": "success", "success": true},
+  "SYNO.Core.User.PasswordConfirm auth": {"success": true, "data": {"SynoConfirmPWToken": "CONFIRM"}},
+  "SYNO.Core.TaskScheduler.Root create": {"success": true, "data": {"id": 12}},
+  "SYNO.Core.TaskScheduler run": {"success": true},
+  "SYNO.Core.TaskScheduler delete": {"success": true}
+}

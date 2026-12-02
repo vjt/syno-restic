@@ -1,0 +1,15 @@
+{
+  "status": {
+    "success": true,
+    "data": {
+      "version": "0.2.0",
+      "user": "admin",
+      "state_dir": "/volume1/@syno-restic",
+      "engine": {
+        "syno-restic": "cdc772434e52a236c9f0ec90968eb2ddd8153cb100a3b91b6c7abf3e4d28949b",
+        "restic": "a46149ea598ee0515c958e617d6de344df0143157b1daf04fe36fa914f72dfa2",
+        "rclone": "d74a81fdf0c102af709dbc8a21ff63406006857dccc669e3ce53fa9513bc7f27"
+      }
+    }
+  }
+}

@@ -1,5 +1,74 @@
-// Not implemented yet.
-export function isCurrent() {}
-export function engineState() {}
-export function installScript() {}
-export function removeScript() {}
+// The engine: the three programs root runs, copied from the package into <state dir>/bin by a script that runs as
+// root once an administrator approves it with the password (Decision 7). engine.json, written by build-spk.sh,
+// names the digests of the programs the package carries; the API's status names those of the installed ones.
+
+const NAMES = ["syno-restic", "restic", "rclone"];
+const STATE_DIR = /^\/volume[0-9]+\/@syno-restic$/;
+const SHA256 = /^[0-9a-f]{64}$/;
+const PREAMBLE = "#!/bin/sh\nset -eu\nPATH=/sbin:/bin:/usr/sbin:/usr/bin";
+
+const isDigest = (v) => typeof v === "string" && SHA256.test(v);
+
+function checkStateDir(stateDir) {
+  if (typeof stateDir !== "string" || !STATE_DIR.test(stateDir)) {
+    throw new Error(`state dir ${JSON.stringify(stateDir)}: not /volumeN/@syno-restic`);
+  }
+}
+
+/** True when each program's digest in engine.json is a digest and the installed one. */
+export function isCurrent(engine, status) {
+  return NAMES.every((name) => isDigest(engine?.files?.[name]) && engine.files[name] === status?.engine?.[name]);
+}
+
+/** "current"; "missing" when no program is installed; else "outdated". */
+export function engineState(engine, status) {
+  if (isCurrent(engine, status)) return "current";
+  return NAMES.every((name) => !status?.engine?.[name]) ? "missing" : "outdated";
+}
+
+/**
+ * The script that installs the package's programs into <stateDir>/bin: copied into bin.new, checked there against
+ * engine.json's digests, then renamed. Throws unless the state dir and each digest match their pattern, since root
+ * runs what this returns.
+ */
+export function installScript(engine, stateDir) {
+  checkStateDir(stateDir);
+  const sums = NAMES.map((name) => {
+    const sum = engine?.files?.[name];
+    if (!isDigest(sum)) throw new Error(`${name}: digest not 64 lower-case hex digits`);
+    return `${sum}  ${name}`;
+  });
+  return `${PREAMBLE}
+umask 022
+root='${stateDir}'
+src=/var/packages/syno-restic/target/bin
+mkdir -p "$root"
+chown root:root "$root"
+chmod 711 "$root"
+rm -rf "$root/bin.new"
+mkdir "$root/bin.new"
+for f in syno-restic restic rclone; do
+  if [ ! -f "$src/$f" ] || [ -L "$src/$f" ]; then exit 1; fi
+  cp "$src/$f" "$root/bin.new/$f"
+done
+chown -R root:root "$root/bin.new"
+chmod 755 "$root/bin.new" "$root/bin.new"/*
+cd "$root/bin.new"
+cat > SHA256SUMS <<'EOF'
+${sums.join("\n")}
+EOF
+chmod 644 SHA256SUMS
+sha256sum -c SHA256SUMS || { cd /; rm -rf "$root/bin.new"; exit 1; }
+cd "$root"
+rm -rf bin.old
+if [ -d bin ]; then mv bin bin.old; fi
+mv bin.new bin
+rm -rf bin.old
+`;
+}
+
+/** The script that removes the state dir: engine, approved bundles, cache and logs. Same check as installScript. */
+export function removeScript(stateDir) {
+  checkStateDir(stateDir);
+  return `${PREAMBLE}\nrm -rf '${stateDir}'\n`;
+}

@@ -28,7 +28,8 @@ script() {
     import { installScript, removeScript } from "./ui/lib/engine.js";
     const [what, engine] = process.argv.slice(1);
     const dir = "/volume1/@syno-restic";
-    process.stdout.write(what === "install" ? installScript(JSON.parse(readFileSync(engine, "utf8")), dir) : removeScript(dir));
+    const install = () => installScript(JSON.parse(readFileSync(engine, "utf8")), dir);
+    process.stdout.write(what === "install" ? install() : removeScript(dir));
   ' "$@"
 }
 # engine <syno-restic> <restic> <rclone>: $work/engine.json naming those digests.

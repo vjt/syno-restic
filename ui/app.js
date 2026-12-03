@@ -7,12 +7,14 @@ import { h, errorText } from "./lib/dom.js";
 import { t, setLang, pickLang } from "./lib/i18n.js";
 import { runOnce } from "./lib/approve.js";
 import { engineState, installScript, isCurrent } from "./lib/engine.js";
+import { mountDestinations } from "./views/destinations.js";
 
 const RELEASES = "https://github.com/vjt/syno-restic/releases";
 const PROGRAMS = ["syno-restic", "restic", "rclone"];
 const INSTALL_TASK = "syno-restic: install the engine";
-// [section id, mount(el, ctx)]: mount draws the section from scratch, on start and on every refresh.
-const VIEWS = [];
+// [section id, mount(el, ctx)]: mount draws the section from scratch, on start and on every refresh. What a view
+// reads from the API it reads itself, after mount returns, and shows its own failures.
+const VIEWS = [["destinations", mountDestinations]];
 
 const byId = (id) => document.getElementById(id);
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
@@ -160,9 +162,14 @@ function openEngineDialog(ctx) {
   }
 }
 
+/** Draws the banner and the views; a view that throws shows its error above the page, as a failed call does. */
 function render(ctx) {
-  renderBanner(ctx);
-  for (const [id, mount] of VIEWS) mount(byId(id), ctx);
+  try {
+    renderBanner(ctx);
+    for (const [id, mount] of VIEWS) mount(byId(id), ctx);
+  } catch (err) {
+    notice(errorText(err));
+  }
 }
 
 async function start() {

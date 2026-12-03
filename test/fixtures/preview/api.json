@@ -11,5 +11,60 @@
         "rclone": "d74a81fdf0c102af709dbc8a21ff63406006857dccc669e3ce53fa9513bc7f27"
       }
     }
+  },
+  "destinations.list": {
+    "success": true,
+    "data": {
+      "destinations": [
+        {
+          "name": "cloud",
+          "type": "drive",
+          "options": {
+            "client_id": "123456789012-example.apps.googleusercontent.com",
+            "scope": "drive.file"
+          },
+          "public_key": "",
+          "plans": []
+        },
+        {
+          "name": "offsite",
+          "type": "sftp",
+          "options": {
+            "host": "backup.example",
+            "port": "22",
+            "user": "nas"
+          },
+          "public_key": "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIExample syno-restic",
+          "plans": [
+            "docs"
+          ]
+        }
+      ]
+    }
+  },
+  "destinations.authorize": {
+    "success": true,
+    "data": {
+      "command": "rclone authorize \"drive\" \"eyJjbGllbnRfaWQiOiIxMjM0NTY3ODkwMTItZXhhbXBsZS5hcHBzLmdvb2dsZXVzZXJjb250ZW50LmNvbSIsImNsaWVudF9zZWNyZXQiOiJleGFtcGxlLXNlY3JldCIsInNjb3BlIjoiZHJpdmUuZmlsZSJ9\""
+    }
+  },
+  "destinations.save": {
+    "success": false,
+    "error": {
+      "code": 400,
+      "key": "token_no_refresh"
+    }
+  },
+  "destinations.test": {
+    "success": true,
+    "data": {}
+  },
+  "destinations.delete": {
+    "success": false,
+    "error": {
+      "code": 409,
+      "key": "in_use",
+      "detail": "docs"
+    }
   }
 }

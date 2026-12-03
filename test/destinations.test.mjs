@@ -9,7 +9,13 @@ import { t, setLang } from "../ui/lib/i18n.js";
 const drive = {
   name: "cloud",
   type: "drive",
-  options: { client_id: "cid.apps.googleusercontent.com", scope: "drive", team_drive: "0ABcd", client_secret: "S", token: "T" },
+  options: {
+    client_id: "cid.apps.googleusercontent.com",
+    scope: "drive",
+    team_drive: "0ABcd",
+    client_secret: "S",
+    token: "T",
+  },
   public_key: "",
   plans: [],
 };
@@ -20,7 +26,12 @@ const sftpKey = {
   public_key: "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIExample syno-restic",
   plans: ["docs"],
 };
-const sftpPassword = { ...sftpKey, name: "nas2", options: { host: "nas2.example", port: "2222", user: "nas" }, public_key: "" };
+const sftpPassword = {
+  ...sftpKey,
+  name: "nas2",
+  options: { host: "nas2.example", port: "2222", user: "nas" },
+  public_key: "",
+};
 
 test("a new destination's form starts from the defaults", () => {
   assert.deepEqual(formValues("drive"), {
@@ -72,12 +83,27 @@ test("Drive's save request: the API's field names, values trimmed, the pasted bl
       team_drive: " ",
       token: pasted,
     }),
-    { name: "cloud", type: "drive", client_id: "cid", client_secret: "sec", scope: "drive", team_drive: "", token: pasted },
+    {
+      name: "cloud",
+      type: "drive",
+      client_id: "cid",
+      client_secret: "sec",
+      scope: "drive",
+      team_drive: "",
+      token: pasted,
+    },
   );
 });
 
 test("SFTP's save request: the password only with password authentication, untrimmed", () => {
-  const values = { name: "offsite", host: " backup.example ", port: " 22 ", user: " nas ", auth: "key", password: "typed" };
+  const values = {
+    name: "offsite",
+    host: " backup.example ",
+    port: " 22 ",
+    user: " nas ",
+    auth: "key",
+    password: "typed",
+  };
   assert.deepEqual(saveParams("sftp", values), {
     name: "offsite",
     type: "sftp",
@@ -102,14 +128,18 @@ test("SFTP's save request: the password only with password authentication, untri
 
 test("the list shows a destination's public options", () => {
   setLang("en");
-  assert.equal(describeOptions(drive, t), "client cid.apps.googleusercontent.com · the whole Drive · shared drive 0ABcd");
+  assert.equal(
+    describeOptions(drive, t),
+    "client cid.apps.googleusercontent.com · the whole Drive · shared drive 0ABcd",
+  );
   assert.equal(
     describeOptions({ ...drive, options: { client_id: "cid", scope: "drive.file" } }, t),
     "client cid · its own files only",
   );
   assert.equal(describeOptions(sftpKey, t), "nas@backup.example");
   assert.equal(describeOptions(sftpPassword, t), "nas@nas2.example:2222");
-  assert.equal(describeOptions({ ...sftpKey, options: { host: "fd00::1", port: "22", user: "nas" } }, t), "nas@[fd00::1]:22");
+  const ipv6 = { ...sftpKey, options: { host: "fd00::1", port: "22", user: "nas" } };
+  assert.equal(describeOptions(ipv6, t), "nas@[fd00::1]:22");
 });
 
 test("a refused field is named by its label; any other error keeps its own text", () => {

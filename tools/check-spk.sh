@@ -17,8 +17,8 @@ outer=$(tar -tf "$spk" | sed 's|^\./||')
 need "$spk" "$outer" INFO package.tgz conf/privilege conf/resource scripts/start-stop-status \
   scripts/postinst PACKAGE_ICON.PNG PACKAGE_ICON_256.PNG
 inner=$(tar -xOf "$spk" package.tgz | tar -tzf - | sed 's|^\./||')
-need package.tgz "$inner" bin/syno-restic bin/restic bin/rclone ui/index.html ui/app.js ui/app.css ui/lib/ ui/api.cgi \
-  ui/config ui/engine.json ui/images/icon-64.png
+need package.tgz "$inner" bin/syno-restic bin/restic bin/rclone ui/index.html ui/app.js ui/app.css ui/lib/ ui/views/ \
+  ui/api.cgi ui/config ui/engine.json ui/images/icon-64.png
 cgimode=$(tar -xOf "$spk" package.tgz | tar -tvzf - | awk '$NF=="ui/api.cgi" || $NF=="./ui/api.cgi" {print $1}')
 case "$cgimode" in
   -rwxr-xr-x) ;;

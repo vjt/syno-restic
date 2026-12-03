@@ -1,15 +1,201 @@
-// The plan model. Stub: the failing tests come first.
+// The plan model: the wizard's draft, its checks, and its translation to and from the API's plans. The draft's
+// schedule is schedule.js's model; its notification is getTask's `notify`. Limits mirror the API's own checks
+// (internal/config), which stay the authority: a save they refuse comes back as a 400 naming the field.
 
-export function slug() {}
+import { fromTask } from "./schedule.js";
 
-export function newPassword() {}
+const ALPHABET = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789";
+// 248 = 62 · 4: a byte below it maps to each character four ways, so none is favoured; the rest are discarded.
+const UNBIASED = 248;
+const PASSWORD_LENGTH = 32;
+const PLAN_ID = /^[a-z0-9-]{1,32}$/;
+const CONTROL = /\p{Cc}/u;
+const MAIL = /^[^\s@]+@[^\s@]+$/;
+const COUNTS = ["daily", "weekly", "monthly", "yearly"];
 
-export function emptyDraft() {}
+const bytes = (s) => new TextEncoder().encode(s).length;
+const distinct = (list) => [...new Set(list)];
+const parent = (dir) => dir.slice(0, dir.lastIndexOf("/"));
 
-export function packageSources() {}
+/** A plan id from its name: lower case, accents dropped, other runs as one dash, 32 at most, "plan" if nothing. */
+export function slug(name) {
+  const id = name
+    .normalize("NFKD")
+    .replace(/\p{M}/gu, "")
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, "-")
+    .replace(/^-+|-+$/g, "")
+    .slice(0, 32)
+    .replace(/-+$/, "");
+  return id || "plan";
+}
 
-export function toSaveParams() {}
+/** A repository password: 32 characters of A-Za-z0-9 from `randomBytes(n) → Uint8Array`, by rejection sampling. */
+export function newPassword(randomBytes) {
+  let out = "";
+  while (out.length < PASSWORD_LENGTH) {
+    for (const b of randomBytes(PASSWORD_LENGTH - out.length)) {
+      if (b < UNBIASED) out += ALPHABET[b % ALPHABET.length];
+    }
+  }
+  return out;
+}
 
-export function draftFromPlan() {}
+/**
+ * A new plan's draft. `kit` is true once the recovery kit was downloaded for the draft's repository; `repoState`
+ * is repo.probe's state ("unknown" before the probe). `checkSubset` is carried so an edit does not drop it.
+ */
+export function emptyDraft() {
+  return {
+    id: "",
+    name: "",
+    destination: "",
+    path: "",
+    password: "",
+    repoState: "unknown",
+    kit: false,
+    sources: [],
+    packages: { mode: "none", chosen: [] },
+    dsmConfig: false,
+    postgres: false,
+    excludes: "",
+    retention: { keepAll: false, daily: 7, weekly: 4, monthly: 12, yearly: 0 },
+    uploadLimitKiB: 0,
+    pruneMaxRepack: "50G",
+    checkSubset: "",
+    schedule: { kind: "weekly", days: [0, 1, 2, 3, 4, 5, 6], hour: 3, minute: 0 },
+    notify: { enable: false, mail: "", onlyOnError: true },
+  };
+}
 
-export function validateDraft() {}
+/**
+ * The sources that back up package data, from packages.list: "all" = the app directories holding them
+ * (/volume1/@appconf, …), so packages installed later are in too; "some" = the own directories of the packages
+ * named in `chosen`.
+ */
+export function packageSources(packages, mode, chosen) {
+  if (mode === "all") return distinct(packages.flatMap((p) => p.dirs.map(parent)));
+  if (mode === "some") return packages.filter((p) => chosen.includes(p.name)).flatMap((p) => p.dirs);
+  return [];
+}
+
+/**
+ * plans.save's parameters. On an edit the repository goes with a password or not at all: empty destination, path
+ * and password keep the stored ones, and validateDraft wants a password for a moved repository.
+ */
+export function toSaveParams(draft, packages, isNew) {
+  const { retention: r } = draft;
+  const count = (n) => (r.keepAll ? 0 : n);
+  const repository = isNew || draft.password !== "";
+  return {
+    create: isNew,
+    plan: {
+      id: draft.id,
+      name: draft.name.trim(),
+      sources: distinct([...draft.sources, ...packageSources(packages, draft.packages.mode, draft.packages.chosen)]),
+      excludes: draft.excludes
+        .split("\n")
+        .map((line) => line.trim())
+        .filter((line) => line !== ""),
+      retention: {
+        daily: count(r.daily),
+        weekly: count(r.weekly),
+        monthly: count(r.monthly),
+        yearly: count(r.yearly),
+        keep_all: r.keepAll,
+      },
+      upload_limit_kib: draft.uploadLimitKiB,
+      prune_max_repack: draft.pruneMaxRepack,
+      dsm_config: draft.dsmConfig,
+      postgres: draft.postgres,
+      check_subset: draft.checkSubset,
+    },
+    destination: repository ? draft.destination : "",
+    path: repository ? draft.path : "",
+    password: repository ? draft.password : "",
+  };
+}
+
+/**
+ * The draft of a saved plan: `entry` from plans.list (or plans.save's parameters), `taskDetail` from getTask or
+ * null. Sources that are package data become the package choice: every app directory of `packages` = "all", every
+ * directory of a package = that package chosen; anything else stays a plain source, so nothing is lost on a save.
+ */
+export function draftFromPlan(entry, packages, taskDetail) {
+  const { plan } = entry;
+  const empty = emptyDraft();
+  let sources = plan.sources;
+  let choice = { mode: "none", chosen: [] };
+  const appDirs = packageSources(packages, "all", []);
+  if (appDirs.length > 0 && appDirs.every((dir) => sources.includes(dir))) {
+    choice = { mode: "all", chosen: [] };
+    sources = sources.filter((s) => !appDirs.includes(s));
+  } else {
+    const chosen = packages.filter((p) => p.dirs.length > 0 && p.dirs.every((dir) => sources.includes(dir)));
+    if (chosen.length > 0) {
+      const dirs = chosen.flatMap((p) => p.dirs);
+      choice = { mode: "some", chosen: chosen.map((p) => p.name) };
+      sources = sources.filter((s) => !dirs.includes(s));
+    }
+  }
+  const r = plan.retention;
+  return {
+    id: plan.id,
+    name: plan.name,
+    destination: entry.destination,
+    path: entry.path,
+    password: "",
+    repoState: "ok",
+    kit: true,
+    sources,
+    packages: choice,
+    dsmConfig: plan.dsm_config,
+    postgres: plan.postgres,
+    excludes: plan.excludes.join("\n"),
+    // Keep all carries no counts: behind it, emptyDraft's, for when it is unticked.
+    retention: r.keep_all
+      ? { ...empty.retention, keepAll: true }
+      : { keepAll: false, daily: r.daily, weekly: r.weekly, monthly: r.monthly, yearly: r.yearly },
+    uploadLimitKiB: plan.upload_limit_kib,
+    pruneMaxRepack: plan.prune_max_repack,
+    checkSubset: plan.check_subset,
+    schedule: taskDetail ? fromTask(taskDetail.schedule) : empty.schedule,
+    notify: taskDetail ? { ...taskDetail.notify } : empty.notify,
+  };
+}
+
+/**
+ * What stops the draft from being saved, as i18n keys in a fixed order ("err.engine" first). `original` is the
+ * draft an edit started from: moving the repository wants its password, and a new plan, a moved repository or a
+ * changed password want the recovery kit downloaded again.
+ */
+export function validateDraft(draft, { isNew, engineCurrent, original }) {
+  const moved = !isNew && (draft.destination !== original?.destination || draft.path !== original?.path);
+  const changed = isNew || moved || draft.password !== original?.password;
+  const name = draft.name.trim();
+  const r = draft.retention;
+  const { mode, chosen } = draft.packages;
+  const checks = [
+    ["err.engine", engineCurrent !== true],
+    ["err.name", name === "" || [...name].length > 64 || CONTROL.test(name)],
+    ["err.id", !PLAN_ID.test(draft.id)],
+    ["err.destination", draft.destination === ""],
+    ["err.path", draft.path === "" || bytes(draft.path) > 255 || CONTROL.test(draft.path)],
+    ["err.repo", draft.repoState !== "ok"],
+    [
+      "err.password",
+      draft.password === ""
+        ? isNew || moved
+        : bytes(draft.password) > 1024 || CONTROL.test(draft.password),
+    ],
+    ["err.kit", changed && !draft.kit],
+    ["err.sources", draft.sources.length === 0 && mode !== "all" && !(mode === "some" && chosen.length > 0)],
+    [
+      "err.retention",
+      !r.keepAll &&
+        (!COUNTS.every((c) => Number.isInteger(r[c]) && r[c] >= -1) || COUNTS.every((c) => r[c] === 0)),
+    ],
+    ["err.email", draft.notify.enable && !MAIL.test(draft.notify.mail)],
+  ];
+  return checks.filter(([, failed]) => failed).map(([key]) => key);
+}

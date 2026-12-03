@@ -30,12 +30,17 @@ export function slug(name) {
   return id || "plan";
 }
 
-/** A repository password: 32 characters of A-Za-z0-9 from `randomBytes(n) → Uint8Array`, by rejection sampling. */
+/**
+ * A repository password: 32 characters of A-Za-z0-9 from `randomBytes(n) → Uint8Array`, by rejection sampling.
+ * Bytes past the 32nd character are ignored; a generator that gives none is an error, not a loop.
+ */
 export function newPassword(randomBytes) {
   let out = "";
   while (out.length < PASSWORD_LENGTH) {
-    for (const b of randomBytes(PASSWORD_LENGTH - out.length)) {
-      if (b < UNBIASED) out += ALPHABET[b % ALPHABET.length];
+    const batch = randomBytes(PASSWORD_LENGTH - out.length);
+    if (batch.length === 0) throw new Error("newPassword: the generator gave no bytes");
+    for (const b of batch) {
+      if (b < UNBIASED && out.length < PASSWORD_LENGTH) out += ALPHABET[b % ALPHABET.length];
     }
   }
   return out;
@@ -43,7 +48,8 @@ export function newPassword(randomBytes) {
 
 /**
  * A new plan's draft. `kit` is true once the recovery kit was downloaded for the draft's repository; `repoState`
- * is repo.probe's state ("unknown" before the probe). `checkSubset` is carried so an edit does not drop it.
+ * is repo.probe's state ("unknown" before the probe). `checkSubset` is carried so an edit does not drop it, and
+ * `savedSources` is the plan's sources as stored, in their order, so an untouched plan is sent back unchanged.
  */
 export function emptyDraft() {
   return {
@@ -55,6 +61,7 @@ export function emptyDraft() {
     repoState: "unknown",
     kit: false,
     sources: [],
+    savedSources: [],
     packages: { mode: "none", chosen: [] },
     dsmConfig: false,
     postgres: false,
@@ -87,16 +94,17 @@ export function toSaveParams(draft, packages, isNew) {
   const { retention: r } = draft;
   const count = (n) => (r.keepAll ? 0 : n);
   const repository = isNew || draft.password !== "";
+  const wanted = distinct([...draft.sources, ...packageSources(packages, draft.packages.mode, draft.packages.chosen)]);
+  // The stored order first, new sources after: a plan nobody touched keeps its bundle, and its digest.
+  const kept = draft.savedSources.filter((s) => wanted.includes(s));
   return {
     create: isNew,
     plan: {
       id: draft.id,
       name: draft.name.trim(),
-      sources: distinct([...draft.sources, ...packageSources(packages, draft.packages.mode, draft.packages.chosen)]),
-      excludes: draft.excludes
-        .split("\n")
-        .map((line) => line.trim())
-        .filter((line) => line !== ""),
+      sources: [...kept, ...wanted.filter((s) => !kept.includes(s))],
+      // A pattern goes as typed: the API takes a leading or trailing space as part of it.
+      excludes: draft.excludes.split(/\r?\n/).filter((line) => line !== ""),
       retention: {
         daily: count(r.daily),
         weekly: count(r.weekly),
@@ -148,6 +156,7 @@ export function draftFromPlan(entry, packages, taskDetail) {
     repoState: "ok",
     kit: true,
     sources,
+    savedSources: [...plan.sources],
     packages: choice,
     dsmConfig: plan.dsm_config,
     postgres: plan.postgres,

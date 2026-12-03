@@ -1,8 +1,9 @@
 // The page: DSM's session, the package's API, the engine banner, and the views, each drawn into its section from
 // `ctx` = {api, dsm, t, status, engine, stateDir, engineCurrent, askPassword, refresh}.
 
-import { createDsm, DsmError } from "./lib/dsm.js";
+import { createDsm } from "./lib/dsm.js";
 import { createApi, ApiError } from "./lib/api.js";
+import { h, errorText } from "./lib/dom.js";
 import { t, setLang, pickLang } from "./lib/i18n.js";
 import { runOnce } from "./lib/approve.js";
 import { engineState, installScript, isCurrent } from "./lib/engine.js";
@@ -10,33 +11,11 @@ import { engineState, installScript, isCurrent } from "./lib/engine.js";
 const RELEASES = "https://github.com/vjt/syno-restic/releases";
 const PROGRAMS = ["syno-restic", "restic", "rclone"];
 const INSTALL_TASK = "syno-restic: install the engine";
-// The API's gate (105) and DSM's session codes (106, 107, 119): after the clients' one renewal, the session is gone.
-const SESSION_GONE = new Set([105, 106, 107, 119]);
 // [section id, mount(el, ctx)]: mount draws the section from scratch, on start and on every refresh.
 const VIEWS = [];
 
 const byId = (id) => document.getElementById(id);
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
-
-/** An element with attributes (`on…` are listeners; true is an empty attribute) and children (text is text). */
-function h(tag, attrs = {}, ...children) {
-  const el = document.createElement(tag);
-  for (const [name, value] of Object.entries(attrs)) {
-    if (name.startsWith("on")) el.addEventListener(name.slice(2), value);
-    else if (value === true) el.setAttribute(name, "");
-    else if (value !== false && value != null) el.setAttribute(name, value);
-  }
-  el.append(...children.flat().filter((child) => child != null && child !== false));
-  return el;
-}
-
-/** What to tell the admin about a failed call: «session expired» once DSM's session is gone (Review Focus 1). */
-function errorText(err) {
-  const known = err instanceof ApiError || err instanceof DsmError;
-  if (known && SESSION_GONE.has(err.code)) return t("session_expired");
-  if (!known || err.code === 0) return err?.message ?? String(err);
-  return [t("error.code", { code: err.code }), err.key, err.detail].filter(Boolean).join(": ");
-}
 
 /** The page is unusable: `text` and nothing else. */
 function only(text) {

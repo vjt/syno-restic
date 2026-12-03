@@ -132,16 +132,14 @@ export function mountDestinations(el, ctx) {
   );
   load();
 
-  /** Reads the list again; a failure shows in its place. */
+  /** Reads the list again; a failure, of the call or of drawing a malformed reply, shows in its place. */
   async function load() {
-    let destinations;
     try {
-      ({ destinations = [] } = await api.call("destinations.list"));
+      const { destinations = [] } = await api.call("destinations.list");
+      list.replaceChildren(destinations.length ? table(destinations) : h("p", {}, t("dest.none")));
     } catch (err) {
       list.replaceChildren(note(t("dest.load_failed", { error: errorText(err) }), "error"));
-      return;
     }
-    list.replaceChildren(destinations.length ? table(destinations) : h("p", {}, t("dest.none")));
   }
 
   function table(destinations) {
@@ -286,8 +284,9 @@ export function mountDestinations(el, ctx) {
       status.textContent = text;
     }
 
-    /** A failed call's text under the form, the field it names marked; what was typed stays. */
+    /** A failed call's text under the form, the field it names marked; what was typed stays. Not once off screen. */
     function fail(err) {
+      if (!form.isConnected) return;
       status.className = "message error";
       status.textContent = formErrorText(err, t);
       const control = err instanceof ApiError && err.code === 400 ? form.elements.namedItem(err.key) : null;
@@ -296,9 +295,14 @@ export function mountDestinations(el, ctx) {
       first?.focus();
     }
 
+    /**
+     * Saves, then the outcome in the section's report. Another form may have taken this one's place meanwhile: then
+     * that form stays, and a failure of this one goes to the report, since nobody sees this one any more.
+     */
     async function onSave(event) {
       event.preventDefault();
       show(t("dest.saving"));
+      const name = form.elements.namedItem("name").value.trim();
       // No variable holds the request: once the call settles, the typed secrets are only in the fields.
       const saving = api.call("destinations.save", saveParams(type, readForm(form)));
       fields.disabled = true;
@@ -307,10 +311,11 @@ export function mountDestinations(el, ctx) {
         reply = await saving;
       } catch (err) {
         fields.disabled = false;
-        fail(err);
+        if (form.isConnected) fail(err);
+        else report.replaceChildren(note(t("dest.save_failed", { name, error: formErrorText(err, t) }), "error"));
         return;
       }
-      dropForm();
+      if (form.isConnected) dropForm();
       await saved(reply);
     }
 
@@ -337,7 +342,8 @@ export function mountDestinations(el, ctx) {
         choice("scope", v.scope, SCOPES.map((scope) => [scope, `dest.scope.${scope}`])),
         labelled("team_drive", text("team_drive", v.team_drive), t("dest.hint.team_drive")),
         h("p", {}, h("a", { href: GUIDE, target: "_blank", rel: "noopener noreferrer" }, t("dest.guide"))),
-        h("div", { class: "buttons start" }, authorize),
+        // On an edit the secret field may stay empty for Save, not for the command: say so where it is asked.
+        h("div", { class: "buttons start" }, authorize, dest && h("small", {}, t("dest.hint.authorize_secret"))),
         command,
         labelled("token", token, keep),
       ];
@@ -349,6 +355,7 @@ export function mountDestinations(el, ctx) {
         try {
           const { client_id, client_secret, scope } = saveParams("drive", readForm(form));
           const reply = await api.call("destinations.authorize", { client_id, client_secret, scope });
+          if (!form.isConnected) return; // another form took this one's place
           const pre = h("pre", {}, reply.command);
           command.replaceChildren(h("p", {}, t("dest.authorize_how")), pre, copyButton(pre, t));
         } catch (err) {

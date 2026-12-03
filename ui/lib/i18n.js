@@ -85,6 +85,8 @@ export const STRINGS = {
     "dest.hint.name": "1 to 32 lower-case letters, digits and -, not at either end.",
     "dest.hint.team_drive": "Optional: only for a shared drive, the ID at the end of its address.",
     "dest.hint.keep": "Leave empty to keep the stored one.",
+    "dest.hint.authorize_secret":
+      "The command needs the client secret: type it again above. Left empty, it keeps the stored one on Save only.",
     "dest.scope.drive.file": "Only what this client created",
     "dest.scope.drive": "Everything: needed to open a repository another client created",
     "dest.auth.password": "Password",
@@ -97,6 +99,7 @@ export const STRINGS = {
     "dest.err.field": "{field}: not accepted",
     "dest.saving": "Saving…",
     "dest.saved": "{name} saved.",
+    "dest.save_failed": "{name} is not saved: {error}",
     "dest.plans_changed": "These plans now wait for approval: {plans}.",
     "dest.authorized_keys": "Add this line to ~/.ssh/authorized_keys on the server, then press Test:",
     "dest.testing": "Testing {name}…",
@@ -194,6 +197,9 @@ export const STRINGS = {
     "dest.hint.name": "Da 1 a 32 tra lettere minuscole, cifre e -, non all'inizio né alla fine.",
     "dest.hint.team_drive": "Facoltativo: solo per un'unità condivisa, l'ID in fondo al suo indirizzo.",
     "dest.hint.keep": "Lascia vuoto per tenere quello salvato.",
+    "dest.hint.authorize_secret":
+      "Il comando richiede il client secret: scrivilo di nuovo qui sopra. Lasciato vuoto, tiene quello salvato " +
+      "solo con Salva.",
     "dest.scope.drive.file": "Solo ciò che ha creato questo client",
     "dest.scope.drive": "Tutto: serve per aprire un repository creato da un altro client",
     "dest.auth.password": "Password",
@@ -206,6 +212,7 @@ export const STRINGS = {
     "dest.err.field": "{field}: valore non accettato",
     "dest.saving": "Salvataggio…",
     "dest.saved": "{name} salvata.",
+    "dest.save_failed": "{name} non è salvata: {error}",
     "dest.plans_changed": "Questi piani ora attendono l'approvazione: {plans}.",
     "dest.authorized_keys": "Aggiungi questa riga a ~/.ssh/authorized_keys sul server, poi premi Prova:",
     "dest.testing": "Prova di {name}…",

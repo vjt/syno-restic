@@ -173,6 +173,7 @@ pre {
 
 /* Destinations: the list, and the form that adds or changes one. */
 .buttons.start {
+  align-items: center;
   justify-content: flex-start;
   margin-top: 8px;
 }

@@ -57,7 +57,7 @@ rclone authorize "drive" "eyJjbGllbnRfaWQiOi…"
 The quoted block carries the client ID, the secret and the scope you chose. Run that line on any computer with a web
 browser and rclone (it need not be the NAS, nor on the same network). A browser opens on Google's sign-in: sign in
 with the account whose Drive will keep the backups. Google may warn that it has not verified the app: it is your
-own, so choose «Advanced», then «Go to <your app name> (unsafe)». Allow the access it asks for.
+own, so choose «Advanced», then «Go to `<your app name>` (unsafe)». Allow the access it asks for.
 
 rclone then prints:
 

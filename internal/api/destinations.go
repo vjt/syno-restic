@@ -375,6 +375,9 @@ func destinationsSave(ctx context.Context, s *Server, params json.RawMessage) (a
 		if err != nil {
 			return nil, err
 		}
+		if bytes.Equal(b, pf.raw) {
+			continue // the same bytes: the digest an admin approved still holds
+		}
 		if err := fsutil.WriteFileAtomic(pf.path, b, 0o600); err != nil {
 			return nil, err
 		}

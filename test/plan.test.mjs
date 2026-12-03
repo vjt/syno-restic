@@ -31,14 +31,14 @@ const entry = {
     id: "docs",
     name: "Documents",
     repository: "rclone:offsite:backups/nas",
-    sources: ["/volume1/docs", "/volume1/@appconf/wiki", "/volume1/@appdata/wiki"],
-    excludes: ["*.tmp", "@eaDir"],
+    sources: ["/volume1/@appconf/wiki", "/volume1/docs", "/volume1/@appdata/wiki"],
+    excludes: ["*.tmp", " lead", "trail ", "@eaDir"],
     retention: { daily: 7, weekly: 4, monthly: -1, yearly: 0, keep_all: false },
     upload_limit_kib: 2048,
     prune_max_repack: "10G",
     dsm_config: true,
-    postgres: false,
-    check_subset: "",
+    postgres: true,
+    check_subset: "5%",
   },
   destination: "offsite",
   path: "backups/nas",
@@ -95,6 +95,22 @@ test("newPassword: 32 characters of A-Za-z0-9, bytes of 248 and above skipped", 
   assert.equal(password, `${ALPHABET.slice(0, 31)}9`);
 });
 
+test("newPassword: 32 characters even from a generator that gives more bytes than asked", () => {
+  const generous = () => Uint8Array.from({ length: 64 }, (_, i) => i);
+  assert.equal(newPassword(generous), ALPHABET.slice(0, 32));
+});
+
+test("newPassword throws on a generator that gives no bytes, instead of asking forever", () => {
+  let calls = 0;
+  // Bounded, so that a newPassword that loops fails the test instead of hanging the run.
+  const empty = () => {
+    if (++calls > 100) throw new Error("asked again after an empty answer");
+    return new Uint8Array(0);
+  };
+  assert.throws(() => newPassword(empty), /gave no bytes/);
+  assert.equal(calls, 1);
+});
+
 test("newPassword favours no character: each byte value below 248 gives one, four bytes each", () => {
   let next = 0;
   const cycle = (n) => Uint8Array.from({ length: n }, () => next++ % 256);
@@ -116,6 +132,7 @@ test("emptyDraft: the defaults", () => {
   assert.deepEqual(draft.notify, { enable: false, mail: "", onlyOnError: true });
   assert.deepEqual(draft.packages, { mode: "none", chosen: [] });
   assert.deepEqual(draft.sources, []);
+  assert.deepEqual(draft.savedSources, []);
   assert.equal(draft.excludes, "");
 });
 
@@ -254,7 +271,7 @@ test("toSaveParams: a new plan as plans.save takes it", () => {
     sources: ["/volume1/docs", "/volume1/@appconf/app"],
     packages: { mode: "some", chosen: ["app"] },
     dsmConfig: true,
-    excludes: "*.tmp\r\n\n   @eaDir  \n",
+    excludes: "*.tmp\n\n@eaDir\n",
     retention: { keepAll: false, daily: 7, weekly: 4, monthly: -1, yearly: 0 },
     uploadLimitKiB: 1024,
     pruneMaxRepack: "5G",
@@ -279,6 +296,11 @@ test("toSaveParams: a new plan as plans.save takes it", () => {
   });
 });
 
+test("toSaveParams: each exclude pattern byte for byte, only empty lines dropped", () => {
+  const draft = { ...complete(), excludes: "*.tmp\r\n\n lead\ntrail \n  \n" };
+  assert.deepEqual(toSaveParams(draft, packages, true).plan.excludes, ["*.tmp", " lead", "trail ", "  "]);
+});
+
 test("toSaveParams: keep all sends the counts as zero", () => {
   const draft = { ...complete(), retention: { keepAll: true, daily: 7, weekly: 4, monthly: 12, yearly: 0 } };
   assert.deepEqual(toSaveParams(draft, packages, true).plan.retention, {
@@ -298,6 +320,21 @@ test("toSaveParams: an edit that leaves the repository alone sends empty destina
   assert.deepEqual(params.plan.excludes, ["*.tmp"]);
 });
 
+test("toSaveParams: an untouched edit sends the sources in their stored order", () => {
+  const draft = draftFromPlan(entry, packages, null);
+  assert.deepEqual(toSaveParams(draft, packages, false).plan.sources, entry.plan.sources);
+  const added = { ...draft, sources: [...draft.sources, "/volume1/photo"] };
+  assert.deepEqual(toSaveParams(added, packages, false).plan.sources, [...entry.plan.sources, "/volume1/photo"]);
+  const fewer = { ...draft, packages: { mode: "none", chosen: [] } };
+  assert.deepEqual(toSaveParams(fewer, packages, false).plan.sources, ["/volume1/docs"]);
+});
+
+test("toSaveParams of an untouched edit is the stored plan, field for field", async () => {
+  const { repository, ...stored } = entry.plan;
+  const draft = draftFromPlan(entry, packages, await taskDetail());
+  assert.deepEqual(toSaveParams(draft, packages, false).plan, stored);
+});
+
 test("toSaveParams: an edit with a password sends the repository whole", async () => {
   const draft = { ...draftFromPlan(entry, packages, null), path: "elsewhere", password: "new one" };
   const params = toSaveParams(draft, packages, false);
@@ -315,14 +352,15 @@ test("draftFromPlan: a plans.list entry with its task", async () => {
     repoState: "ok",
     kit: true,
     sources: ["/volume1/docs"],
+    savedSources: entry.plan.sources,
     packages: { mode: "some", chosen: ["wiki"] },
     dsmConfig: true,
-    postgres: false,
-    excludes: "*.tmp\n@eaDir",
+    postgres: true,
+    excludes: "*.tmp\n lead\ntrail \n@eaDir",
     retention: { keepAll: false, daily: 7, weekly: 4, monthly: -1, yearly: 0 },
     uploadLimitKiB: 2048,
     pruneMaxRepack: "10G",
-    checkSubset: "",
+    checkSubset: "5%",
     schedule: daily,
     notify: { enable: true, mail: "admin@example.com", onlyOnError: true },
   });

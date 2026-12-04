@@ -5,7 +5,7 @@
 
 import { createDsm } from "./lib/dsm.js";
 import { createApi, ApiError } from "./lib/api.js";
-import { h, errorText } from "./lib/dom.js";
+import { h, errorText, sleep } from "./lib/dom.js";
 import { t, setLang, pickLang } from "./lib/i18n.js";
 import { runOnce } from "./lib/approve.js";
 import { engineState, installScript, isCurrent } from "./lib/engine.js";
@@ -24,7 +24,6 @@ const VIEWS = [
 ];
 
 const byId = (id) => document.getElementById(id);
-const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
 /** The page is unusable: `text` and nothing else. */
 function only(text) {

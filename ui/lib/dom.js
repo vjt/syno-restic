@@ -1,5 +1,5 @@
-// What the page and its views share: the element builder, a file handed to the browser, and the text shown for a
-// failed call.
+// What the page and its views share: the element builder with a line of text and a button, a file handed to the
+// browser, a pause, and the text shown for a failed call.
 
 import { ApiError } from "./api.js";
 import { DsmError } from "./dsm.js";
@@ -33,6 +33,14 @@ export function h(tag, attrs = {}, ...children) {
   el.append(...children.flat().filter((child) => child != null && child !== false));
   return el;
 }
+
+/** A line of text; `kind` is "error" or "warn". */
+export const note = (text, kind = "") => h("p", { class: kind ? `message ${kind}` : "message" }, text);
+
+/** A button that does not submit a form; `attrs` as h's. */
+export const button = (text, onclick, attrs = {}) => h("button", { type: "button", onclick, ...attrs }, text);
+
+export const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
 /**
  * `text` given to the browser to save as `filename`, from a link put in `container` (the modal dialog open, if any: a

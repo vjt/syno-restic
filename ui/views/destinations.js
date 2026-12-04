@@ -4,7 +4,7 @@
 // No secret is ever put into a field; once a save went through, the secrets' fields are emptied and the form removed.
 
 import { ApiError } from "../lib/api.js";
-import { errorText, h } from "../lib/dom.js";
+import { errorText, h, note } from "../lib/dom.js";
 
 const GUIDE = "https://github.com/vjt/syno-restic/blob/main/docs/google-drive.md";
 // The API's rule for a name (remote.ValidName), for the browser's own check; `-` escaped for the `v` flag.
@@ -87,9 +87,6 @@ export function formErrorText(err, t) {
 
 /** A form's values by field name (a radio group without a choice is missing). */
 const readForm = (form) => Object.fromEntries(new FormData(form));
-
-/** A line of the section's report; `kind` is "error" or "warn". */
-const note = (text, kind = "") => h("p", { class: kind ? `message ${kind}` : "message" }, text);
 
 /** A Copy button for `source`'s text where the browser allows the clipboard (a secure context: not plain HTTP). */
 function copyButton(source, t) {

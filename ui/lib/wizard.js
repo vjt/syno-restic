@@ -7,7 +7,7 @@ import { approve } from "./approve.js";
 import { errorText } from "./dom.js";
 import { newPassword, toSaveParams, validateDraft } from "./plan.js";
 import { fromTask } from "./schedule.js";
-import { matchPlans } from "./tasks.js";
+import { findTask } from "./tasks.js";
 
 export const STEPS = 5;
 // The keys that hold back Save, by step: Next waits for its step's. err.engine and err.adopt hold back only Save.
@@ -120,12 +120,6 @@ export function kitParams(draft, view) {
 export function probed(draft, state, bytes) {
   const password = state === "absent" && draft.password === "" ? newPassword(bytes) : draft.password;
   return { ...draft, repoState: state, password };
-}
-
-/** The root task whose command runs plan `id` (the lowest id), and the others that do: matchPlans over planTasks. */
-export async function findTask(dsm, id) {
-  const { task, duplicates } = matchPlans([{ plan: { id } }], await dsm.planTasks()).get(id);
-  return { task, duplicates };
 }
 
 /**

@@ -56,12 +56,18 @@ export function matchPlans(plans, tasks) {
   return out;
 }
 
+/**
+ * The root task whose command runs plan `id` (the lowest id), and the others that do: matchPlans over planTasks,
+ * Task Scheduler as it is now. Read again before a task is written or deleted: its ids are reused.
+ */
+export async function findTask(dsm, id) {
+  const { task, duplicates } = matchPlans([{ plan: { id } }], await dsm.planTasks()).get(id);
+  return { task, duplicates };
+}
+
 function taskState(entry, task) {
   if (!task) return "unscheduled";
   const stored = parseCommand(task.stored);
   const approved = stored?.planId === entry.plan.id && stored.sha256 !== null && stored.sha256 === entry.sha256;
   return approved ? "approved" : "pending";
 }
-
-// Not here yet (the tests come first): the lookup of a plan's tasks, now in ui/lib/wizard.js.
-export async function findTask() {}

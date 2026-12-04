@@ -5,8 +5,7 @@
 import { approve, runOnce } from "./approve.js";
 import { engineState, removeScript } from "./engine.js";
 import { fromTask } from "./schedule.js";
-import { matchPlans, parseCommand, readPlanTasks } from "./tasks.js";
-import { findTask } from "./wizard.js";
+import { findTask, matchPlans, parseCommand, readPlanTasks } from "./tasks.js";
 
 const REMOVE_TASK = "syno-restic: remove the engine";
 // What a row offers, by its state: [action, its button's text].
@@ -60,12 +59,20 @@ export function planRow({ entry, match }, engineCurrent) {
   };
 }
 
-// Not written yet (the tests come first).
-export function deleteQuestion() {}
-
 /** The ids of a plan's task and of the others that run it, as matchPlans gives them. */
 export function taskIds({ task, duplicates }) {
   return task ? [task.id, ...duplicates.map((other) => other.id)] : [];
+}
+
+/**
+ * Delete's question for a plan's row: with the tasks Delete takes too, by name, when the plan has any (its task and
+ * the others that run it); without, else.
+ */
+export function deleteQuestion({ entry, match }, t) {
+  const name = entry.plan.name;
+  const tasks = match.task ? [match.task, ...match.duplicates] : [];
+  if (tasks.length === 0) return t("plans.delete_confirm", { name });
+  return t("plans.delete_confirm_tasks", { name, tasks: tasks.map((task) => `«${task.name}»`).join(", ") });
 }
 
 /** The tasks the cleanup deletes: those whose script is a plan's backup command. Never a task not recognised. */
@@ -84,12 +91,18 @@ export function whatGoes(tasks, stateDir, t) {
 }
 
 /**
- * Approves a plan waiting for it [pin]: its task (`task`, matchPlans's) set to the command with the plan's digest,
- * with the schedule and notification getTask reads, the task's enable flag kept. approve's outcome: "approved", or
- * "cancelled" when the password was not given (nothing written).
+ * Approves a plan waiting for it [pin]: its task (`task`, the row's) set to the command with the plan's digest, with
+ * the schedule and notification getTask reads, the task's enable flag kept. "approved"; "cancelled" when the password
+ * was not given; "changed", nothing written, when the task is no longer the plan's: Task Scheduler's ids are reused,
+ * so the list is read again (the plan's task must still be this id) and get must read this task, its command no other
+ * plan's. A task stored on two lines that lists as the plan's command is the plan's: approve makes it one line.
  */
 export async function approvePlan(ctx, entry, task, now) {
+  const { id } = entry.plan;
+  if ((await findTask(ctx.dsm, id)).task?.id !== task.id) return "changed";
   const detail = await ctx.dsm.getTask(task.id);
+  const stored = parseCommand(detail.script);
+  if (detail.id !== task.id || (stored !== null && stored.planId !== id)) return "changed";
   return approve({
     dsm: ctx.dsm,
     stateDir: ctx.stateDir,

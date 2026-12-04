@@ -3,16 +3,19 @@
 // itself. The logic is ui/lib/plans.js's. The list is read again once a wizard or a dialog over it closes, never
 // while one is open.
 
-import { errorText, h, saveFile } from "../lib/dom.js";
-import { approvePlan, deletePlan, loadPlans, planRow, prepareUninstall, whatGoes } from "../lib/plans.js";
+import { button, errorText, h, note, saveFile, sleep } from "../lib/dom.js";
+import {
+  approvePlan,
+  deletePlan,
+  deleteQuestion,
+  loadPlans,
+  planRow,
+  prepareUninstall,
+  whatGoes,
+} from "../lib/plans.js";
 import { openWizard } from "./wizard.js";
 
 const COLUMNS = ["name", "where", "state", "next"];
-
-const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
-/** A line of text; `kind` is "error" or "warn". */
-const note = (text, kind = "") => h("p", { class: kind ? `message ${kind}` : "message" }, text);
-const button = (text, onclick, attrs = {}) => h("button", { type: "button", onclick, ...attrs }, text);
 
 /**
  * Draws the section: the list, read from the API and Task Scheduler; «New plan», disabled with the reason until the
@@ -77,7 +80,7 @@ export function mountPlans(el, ctx) {
       approve: (b) => onApprove(entry, match.task, b),
       edit: () => edit(entry, match.task),
       kit: (b) => onKit(entry, b),
-      delete: (b) => onDelete(entry, b),
+      delete: (b) => onDelete({ entry, match }, b),
     };
     const actions = shown.actions.map(({ name, label, disabled }) => {
       const reason = disabled ? t("plans.engine_first") : null;
@@ -120,7 +123,10 @@ export function mountPlans(el, ctx) {
     }
   }
 
-  /** [pin] The task set to the plan's digest, with the password; the list is read again after. */
+  /**
+   * [pin] The task set to the plan's digest, with the password, once Task Scheduler shows it is still the plan's; the
+   * list is read again after, whatever came of it.
+   */
   async function onApprove(entry, task, b) {
     const name = entry.plan.name;
     b.disabled = true;
@@ -128,6 +134,7 @@ export function mountPlans(el, ctx) {
     try {
       const outcome = await over(() => approvePlan(ctx, entry, task, new Date()));
       if (outcome === "approved") say(t("plans.approved", { name }));
+      if (outcome === "changed") say(t("plans.approve_changed", { name }), "error");
     } catch (err) {
       say(t("plans.approve_failed", { name, error: errorText(err) }), "error");
     }
@@ -149,9 +156,9 @@ export function mountPlans(el, ctx) {
   }
 
   /** Confirmed, the plan's tasks then the plan; a task that cannot be deleted keeps the plan, as the list shows. */
-  async function onDelete(entry, b) {
+  async function onDelete({ entry, match }, b) {
     const name = entry.plan.name;
-    const confirm = () => window.confirm(t("plans.delete_confirm", { name }));
+    const confirm = () => window.confirm(deleteQuestion({ entry, match }, t));
     b.disabled = true;
     say("");
     try {

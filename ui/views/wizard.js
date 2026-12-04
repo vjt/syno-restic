@@ -2,7 +2,7 @@
 // up, rules, schedule), then the save and the approval of the plan's task [pin]. Next waits until saveKeys reports
 // nothing of the step on screen; Save waits until it reports nothing at all. The logic is ui/lib/wizard.js's.
 
-import { errorText, h, saveFile } from "../lib/dom.js";
+import { button, errorText, h, note, saveFile } from "../lib/dom.js";
 import { draftFromPlan, emptyDraft, slug } from "../lib/plan.js";
 import { describe } from "../lib/schedule.js";
 import {
@@ -30,9 +30,6 @@ const WEEK = [1, 2, 3, 4, 5, 6, 0];
 const pad = (n) => String(n).padStart(2, "0");
 const randomBytes = (n) => crypto.getRandomValues(new Uint8Array(n));
 
-/** A line of text; `kind` is "error" or "warn". */
-const note = (text, kind = "") => h("p", { class: kind ? `message ${kind}` : "message" }, text);
-const button = (text, onclick, kind = null) => h("button", { type: "button", class: kind, onclick }, text);
 const buttons = (...items) => h("div", { class: "buttons start" }, ...items);
 const group = (legend, ...children) => h("fieldset", { class: "group" }, h("legend", {}, legend), ...children);
 const labelled = (text, control, hint = null) => h("label", {}, text, control, hint && h("small", {}, hint));
@@ -74,8 +71,8 @@ export function openWizard(ctx, entry, task) {
     const errors = h("div", { class: "errors" });
     const cancel = button(t("button.cancel"), () => dialog.close());
     const back = button(t("button.back"), () => go(step - 1));
-    const next = button(t("button.next"), () => go(step + 1), "primary");
-    const save = button(t("button.save"), onSave, "primary");
+    const next = button(t("button.next"), () => go(step + 1), { class: "primary" });
+    const save = button(t("button.save"), onSave, { class: "primary" });
     const dialog = h(
       "dialog",
       { class: "wizard" },
@@ -276,15 +273,15 @@ export function openWizard(ctx, entry, task) {
           oninput: (e) => changeRepository({ password: e.target.value }),
         }),
       );
-      const probe = buttons(button(t("wizard.repo.check"), onCheck, "primary"));
-      const create = buttons(button(t("wizard.repo.create"), onCreate, "primary"));
+      const probe = buttons(button(t("wizard.repo.check"), onCheck, { class: "primary" }));
+      const create = buttons(button(t("wizard.repo.create"), onCreate, { class: "primary" }));
       const parts = {
         absent: [note(t("wizard.repo.absent")), password, create],
         locked: [note(t("wizard.repo.locked")), password, probe],
         ok: [
           note(t("wizard.repo.ok")),
           note(t("wizard.kit.why")),
-          buttons(button(t("wizard.kit.download"), onKit, "primary")),
+          buttons(button(t("wizard.kit.download"), onKit, { class: "primary" })),
           kitDone,
         ],
       };
@@ -387,7 +384,7 @@ export function openWizard(ctx, entry, task) {
         dirs,
         buttons(
           browse.trail.length > 1 && button(t("wizard.inside.up"), () => walk(browse.trail.slice(0, -1))),
-          button(t("wizard.inside.use"), () => toggleSource(here.path, true), "primary"),
+          button(t("wizard.inside.use"), () => toggleSource(here.path, true), { class: "primary" }),
         ),
       ];
     }
@@ -562,7 +559,7 @@ export function openWizard(ctx, entry, task) {
       return [
         found?.task && note(t("wizard.adopt", { name: found.task.name })),
         found?.duplicates.length > 0 &&
-          note(t("wizard.duplicates", { names: found.duplicates.map((d) => d.name).join(", ") }), "warn"),
+          note(t("plans.duplicates", { names: found.duplicates.map((d) => d.name).join(", ") }), "warn"),
         lookAgain,
         when,
         check(t("wizard.notify"), n.enable, (on) => {

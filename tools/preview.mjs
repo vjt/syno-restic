@@ -1,7 +1,8 @@
 // The page outside DSM, to look at it: `node tools/preview.mjs [port]` (default 8765), then open
 // http://127.0.0.1:<port>/webman/3rdparty/syno-restic/index.html. It serves ui/ where DSM does and answers from the
-// files in test/fixtures/preview/: login.cgi with dsm.json's "login", entry.cgi with its "<api> <method>",
-// api.cgi with api.json's "<method>", engine.json with engine.json. Anything else a fixture lacks answers error 103.
+// files in test/fixtures/preview/: login.cgi with dsm.json's "login", entry.cgi with its "<api> <method> <id>" for a
+// request with an id when there is one (each task's own get), else its "<api> <method>", api.cgi with api.json's
+// "<method>", engine.json with engine.json. Anything else a fixture lacks answers error 103.
 // The fixtures are read on every request: edit one and reload the page. Not packaged.
 
 import { createServer } from "node:http";
@@ -51,8 +52,11 @@ async function answer(req, url) {
       return json((await fixture("dsm.json")).login);
     case "/webapi/entry.cgi": {
       const form = new URLSearchParams(body || url.search);
-      const call = `${form.get("api")} ${form.get("method")}`;
-      return { ...json((await fixture("dsm.json"))[call] ?? NO_METHOD), call };
+      const dsm = await fixture("dsm.json");
+      const general = `${form.get("api")} ${form.get("method")}`;
+      const own = form.has("id") ? `${general} ${form.get("id")}` : general;
+      const call = own in dsm ? own : general;
+      return { ...json(dsm[call] ?? NO_METHOD), call };
     }
     case `${PAGE}api.cgi`:
       return json((await fixture("api.json"))[url.searchParams.get("method")] ?? NO_METHOD);

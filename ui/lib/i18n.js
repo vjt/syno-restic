@@ -208,7 +208,6 @@ export const STRINGS = {
     "wizard.task_reading": "Looking for this plan's task in Task Scheduler…",
     "wizard.adopt": "Task Scheduler already has this plan's task, «{name}»: Save updates it.",
     "wizard.adopt_retry": "Read Task Scheduler again",
-    "wizard.duplicates": "These tasks run this plan too: {names}. Delete them in Task Scheduler.",
     "wizard.saving": "Saving…",
     "wizard.unapproved":
       "The plan is saved but waits for approval: {error}. Save asks again; Cancel leaves it waiting.",
@@ -232,10 +231,15 @@ export const STRINGS = {
     "plans.run_failed": "{name} did not start: {error}",
     "plans.approved": "{name} approved: its task runs the plan as saved.",
     "plans.approve_failed": "{name} is not approved: {error}",
+    "plans.approve_changed":
+      "{name} is not approved: its task in Task Scheduler is not the one the list showed. The list is read again: " +
+      "check it, then approve.",
     "plans.kit_done": "Recovery kit downloaded: {filename}",
     "plans.kit_failed": "No recovery kit for {name}: {error}",
-    "plans.delete_confirm":
-      "Delete the plan {name} and its scheduled task? The backups already taken stay in the destination.",
+    "plans.delete_confirm": "Delete the plan {name}? The backups already taken stay in the destination.",
+    "plans.delete_confirm_tasks":
+      "Delete the plan {name}? It also deletes from Task Scheduler: {tasks}. The backups already taken stay in the " +
+      "destination.",
     "plans.deleted": "{name} deleted.",
     "plans.delete_failed": "{name} is not deleted: {error}",
     "cleanup.title": "Before you uninstall",
@@ -478,8 +482,6 @@ export const STRINGS = {
     "wizard.task_reading": "Ricerca dell'attività di questo piano in Utilità di pianificazione…",
     "wizard.adopt": "Utilità di pianificazione ha già l'attività di questo piano, «{name}»: Salva la aggiorna.",
     "wizard.adopt_retry": "Leggi di nuovo Utilità di pianificazione",
-    "wizard.duplicates":
-      "Anche queste attività eseguono questo piano: {names}. Eliminale in Utilità di pianificazione.",
     "wizard.saving": "Salvataggio…",
     "wizard.unapproved":
       "Il piano è salvato ma attende l'approvazione: {error}. Salva la chiede di nuovo; Annulla lo lascia in attesa.",
@@ -504,10 +506,15 @@ export const STRINGS = {
     "plans.run_failed": "{name} non è partito: {error}",
     "plans.approved": "{name} approvato: la sua attività esegue il piano come è stato salvato.",
     "plans.approve_failed": "{name} non è approvato: {error}",
+    "plans.approve_changed":
+      "{name} non è approvato: la sua attività in Utilità di pianificazione non è quella che mostrava l'elenco. " +
+      "L'elenco è stato riletto: controllalo, poi approva.",
     "plans.kit_done": "Kit di ripristino scaricato: {filename}",
     "plans.kit_failed": "Nessun kit di ripristino per {name}: {error}",
-    "plans.delete_confirm":
-      "Eliminare il piano {name} e la sua attività pianificata? I backup già fatti restano nella destinazione.",
+    "plans.delete_confirm": "Eliminare il piano {name}? I backup già fatti restano nella destinazione.",
+    "plans.delete_confirm_tasks":
+      "Eliminare il piano {name}? Elimina anche da Utilità di pianificazione: {tasks}. I backup già fatti restano " +
+      "nella destinazione.",
     "plans.deleted": "{name} eliminato.",
     "plans.delete_failed": "{name} non è eliminato: {error}",
     "cleanup.title": "Prima di disinstallare",

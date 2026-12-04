@@ -440,3 +440,17 @@ test("the uninstall texts say that kept destinations keep their credentials, in 
   }
   setLang("en");
 });
+
+// What DSM's uninstall asks is not measured, and `synopkg uninstall` keeps the package's data whatever it is told:
+// the texts say DSM may ask, and that the data may stay either way.
+test("the uninstall texts do not promise that DSM asks, nor that its answer removes the credentials", () => {
+  const hedge = { en: [/DSM may ask/, /either way/], it: [/DSM può chiedere/, /in ogni caso/] };
+  for (const lang of ["en", "it"]) {
+    setLang(lang);
+    for (const key of ["cleanup.kept", "cleanup.done"]) {
+      for (const re of hedge[lang]) assert.match(t(key), re, `${lang} ${key}`);
+      assert.doesNotMatch(t(key), /DSM asks|DSM chiede|If you keep|Se li tieni/, `${lang} ${key}`);
+    }
+  }
+  setLang("en");
+});

@@ -69,7 +69,8 @@ mv "$ROOT/bin.new" "$ROOT/bin"
 
 The checksums come from the same place as the tarball, so they catch a damaged download, not a compromised
 release: take the release from the project's GitHub page. A CI run's `engine-<arch>` artifact has the same files
-with the checksums named `SHA256SUMS`. An upgrade is the same commands with the new `VERSION`; delete `bin.old`
+with the checksums named `SHA256SUMS`; it is kept 7 days for a run on `main` and 1 day for any other
+branch or tag. An upgrade is the same commands with the new `VERSION`; delete `bin.old`
 once the next scheduled run has worked.
 
 ### Rclone remotes

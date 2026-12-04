@@ -111,7 +111,8 @@ button:disabled {
   cursor: default;
 }
 
-input {
+input,
+select {
   padding: 6px 8px;
   border: 1px solid var(--line);
   border-radius: 4px;
@@ -257,4 +258,84 @@ textarea {
 td pre {
   white-space: pre-wrap;
   word-break: break-all;
+}
+
+/* The plan wizard: one step at a time, its fields in a column. */
+dialog.wizard .step {
+  margin: 0 0 12px;
+  color: var(--muted);
+}
+
+dialog.wizard fieldset.body {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+dialog.wizard p {
+  margin: 0;
+}
+
+fieldset.group {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 0;
+  margin: 0;
+  padding: 8px 12px;
+  border: 1px solid var(--line);
+  border-radius: 4px;
+}
+
+label.check {
+  flex-direction: row;
+  align-items: baseline;
+  gap: 6px;
+}
+
+.days,
+.counts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 16px;
+}
+
+.counts input {
+  width: 6em;
+}
+
+.indent {
+  padding-left: 24px;
+}
+
+ul.dirs,
+ul.chosen {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+ul.dirs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  max-height: 30vh;
+  overflow: auto;
+}
+
+ul.chosen li {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  justify-content: space-between;
+  overflow-wrap: anywhere;
+}
+
+dialog.wizard .errors .message {
+  margin: 4px 0 0;
+  color: var(--warn-text);
 }

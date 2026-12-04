@@ -8,13 +8,17 @@ import { t, setLang, pickLang } from "./lib/i18n.js";
 import { runOnce } from "./lib/approve.js";
 import { engineState, installScript, isCurrent } from "./lib/engine.js";
 import { mountDestinations } from "./views/destinations.js";
+import { openWizard } from "./views/wizard.js";
 
 const RELEASES = "https://github.com/vjt/syno-restic/releases";
 const PROGRAMS = ["syno-restic", "restic", "rclone"];
 const INSTALL_TASK = "syno-restic: install the engine";
 // [section id, mount(el, ctx)]: mount draws the section from scratch, on start and on every refresh. What a view
 // reads from the API it reads itself, after mount returns, and shows its own failures.
-const VIEWS = [["destinations", mountDestinations]];
+const VIEWS = [
+  ["plans", mountPlans],
+  ["destinations", mountDestinations],
+];
 
 const byId = (id) => document.getElementById(id);
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
@@ -160,6 +164,15 @@ function openEngineDialog(ctx) {
       install.disabled = close.disabled = false;
     }
   }
+}
+
+/** The plans: «New plan» opens the wizard; the page is drawn again once it wrote something. */
+function mountPlans(el, ctx) {
+  const onNew = async () => {
+    if ((await openWizard(ctx, null, null)) !== "closed") await ctx.refresh();
+  };
+  const create = h("button", { type: "button", class: "primary", onclick: onNew }, t("plans.new"));
+  el.replaceChildren(h("h2", {}, t("plans.title")), h("div", { class: "buttons start" }, create));
 }
 
 /** Draws the banner and the views; a view that throws shows its error above the page, as a failed call does. */

@@ -8,7 +8,8 @@ const EVERY_DAY = [0, 1, 2, 3, 4, 5, 6];
 const isInt = (v, min, max) => Number.isInteger(v) && v >= min && v <= max;
 const sorted = (days) => [...new Set(days)].sort((a, b) => a - b);
 
-function isWeekly(model) {
+/** A weekly model that can be written: at least one day of 0-6, an hour and a minute. */
+export function isWeekly(model) {
   return (
     model?.kind === "weekly" &&
     Array.isArray(model.days) &&

@@ -2,7 +2,7 @@
 // schedule is schedule.js's model; its notification is getTask's `notify`. Limits mirror the API's own checks
 // (internal/config), which stay the authority: a save they refuse comes back as a 400 naming the field.
 
-import { fromTask } from "./schedule.js";
+import { fromTask, isWeekly } from "./schedule.js";
 
 const ALPHABET = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789";
 // 248 = 62 · 4: a byte below it maps to each character four ways, so none is favoured; the rest are discarded.
@@ -101,10 +101,11 @@ export function toSaveParams(draft, packages, isNew) {
     create: isNew,
     plan: {
       id: draft.id,
-      name: draft.name.trim(),
+      // As typed, as the patterns: a plan made through the API keeps the spaces at its name's ends.
+      name: draft.name,
       sources: [...kept, ...wanted.filter((s) => !kept.includes(s))],
-      // A pattern goes as typed: the API takes a leading or trailing space as part of it.
-      excludes: draft.excludes.split(/\r?\n/).filter((line) => line !== ""),
+      // A pattern goes as typed: the API takes a leading or trailing space as part of it. A blank line is none.
+      excludes: draft.excludes.split(/\r?\n/).filter((line) => line.trim() !== ""),
       retention: {
         daily: count(r.daily),
         weekly: count(r.weekly),
@@ -176,17 +177,18 @@ export function draftFromPlan(entry, packages, taskDetail) {
 /**
  * What stops the draft from being saved, as i18n keys in a fixed order ("err.engine" first). `original` is the
  * draft an edit started from: moving the repository wants its password, and a new plan, a moved repository or a
- * changed password want the recovery kit downloaded again.
+ * changed password want the recovery kit downloaded again. The name is checked as it is sent, with its spaces;
+ * the schedule as the task's: days and a time, or a custom one, which goes back as it came.
  */
 export function validateDraft(draft, { isNew, engineCurrent, original }) {
   const moved = !isNew && (draft.destination !== original?.destination || draft.path !== original?.path);
   const changed = isNew || moved || draft.password !== original?.password;
-  const name = draft.name.trim();
+  const { name } = draft;
   const r = draft.retention;
   const { mode, chosen } = draft.packages;
   const checks = [
     ["err.engine", engineCurrent !== true],
-    ["err.name", name === "" || [...name].length > 64 || CONTROL.test(name)],
+    ["err.name", name.trim() === "" || [...name].length > 64 || CONTROL.test(name)],
     ["err.id", !PLAN_ID.test(draft.id)],
     ["err.destination", draft.destination === ""],
     ["err.path", draft.path === "" || bytes(draft.path) > 255 || CONTROL.test(draft.path)],
@@ -204,6 +206,8 @@ export function validateDraft(draft, { isNew, engineCurrent, original }) {
       !r.keepAll &&
         (!COUNTS.every((c) => Number.isInteger(r[c]) && r[c] >= -1) || COUNTS.every((c) => r[c] === 0)),
     ],
+    ["err.upload", !(Number.isInteger(draft.uploadLimitKiB) && draft.uploadLimitKiB >= 0)],
+    ["err.schedule", draft.schedule?.kind !== "custom" && !isWeekly(draft.schedule)],
     ["err.email", draft.notify.enable && !MAIL.test(draft.notify.mail)],
   ];
   return checks.filter(([, failed]) => failed).map(([key]) => key);

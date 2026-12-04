@@ -5,183 +5,246 @@ restores set up from its own interface, with DSM's Task Scheduler running the jo
 The repository stays a plain restic repository, readable with the restic CLI and no app.
 
 Work in progress, built one milestone at a time: see the [design](docs/superpowers/specs/2026-11-30-syno-restic-design.md)
-and the [milestones](https://github.com/vjt/syno-restic/issues). Milestone 0 is a spike on a real NAS.
+and the [milestones](https://github.com/vjt/syno-restic/issues). What works today (milestone 2): Google Drive and
+SFTP destinations, and backup plans made in the package's page and run as root by Task Scheduler on the schedule
+set there. Not yet: the run history and statistics (milestone 3), browsing and restoring snapshots (milestone 4).
+Until then a restore is done with restic itself, from the recovery kit.
+
+Developed on DSM 7.2.2 with an Intel NAS (`x86_64`). The ARM package (`armv8`) is built, but has never been
+installed on a NAS.
 
 [restic]: https://restic.net
 
-## Milestone 1: running the engine by hand
+## Install
 
-Milestone 1 ships the engine only: `syno-restic run backup|prune|check <plan>`, run as root by DSM's Task
-Scheduler, driven by a `config.json` you write. There is no interface yet (milestone 2 adds it and automates the
-install below). Everything is done as root over SSH; every block starts from the state directory, so you can point
-it elsewhere (a scratch directory to try things) and change nothing else.
+You need DSM 7.2, a local administrator account, and a Google account or an SFTP server to keep the backups.
 
-### Layout
+1. Download the package for your NAS: `syno-restic-<version>-x86_64.spk` for an Intel or AMD NAS,
+   `syno-restic-<version>-armv8.spk` for a 64-bit ARM one (`uname -m` says `x86_64` or `aarch64`). Releases go on
+   the [releases page](https://github.com/vjt/syno-restic/releases); none is published yet. Until then the
+   packages are the `spk-amd64` and `spk-arm64` artifacts of a CI run (a GitHub login downloads them), kept 7 days
+   for a run on `main` and 1 day for any other branch.
+2. In DSM: **Package Center → Manual Install**, pick the file. The package is not signed by Synology, so DSM may
+   warn about a third-party package: confirm to go on.
+3. Open **syno-restic** from DSM's main menu, logged in as a local administrator. Nobody else gets in: users of a
+   domain or LDAP directory, administrators included, see «Local administrators only».
+
+## Approve the engine
+
+The backups run as root, and root never runs anything from the package's own directories: DSM lets the package's
+user rewrite them (see «Trust»). So after an install, or an upgrade that brings a new engine, the page shows a
+banner: «The engine is not installed», or that the package carries a new engine. **Review and install** opens a
+dialog with:
+
+- the package version and the three programs the backups run, `syno-restic`, `restic` and `rclone`, each with its
+  SHA-256 digest as the package was built;
+- a link to the project's releases;
+- under «The script that runs as root», the whole script.
+
+**Install** asks your DSM password: a task that runs as root changes only with it, as in DSM's own Task Scheduler.
+The page then creates a one-off root task with the script, runs it, and deletes it when it is done. The script
+copies the three programs from the package into `/volumeN/@syno-restic/bin` (`/volumeN` is the volume the package
+is installed on), makes them root's, checks each copy against the digest shown (`sha256sum -c`), and only then swaps
+it in. If the engine is still not installed after two minutes, the page says so and keeps the script on screen: run
+it as root over SSH to see why.
+
+Until the engine is current, no plan can be created, saved or approved. After an upgrade the scheduled backups keep
+running the previous engine until you approve the new one.
+
+### Comparing the digests with a release
+
+The digests in the dialog come from the package: they are as trustworthy as the package you installed. A release
+publishes, next to each `.spk`, a `SHA256SUMS-amd64` and a `SHA256SUMS-arm64`. Their first line is the engine
+tarball's, then one line per program:
+
+```
+<sha256>  syno-restic
+<sha256>  restic
+<sha256>  rclone
+```
+
+Open the file for your NAS's architecture, from the release whose version the dialog shows, and check that each of
+the three digests is the same. **No release has been published yet**: until one with `SHA256SUMS-<arch>` exists,
+there is nothing published to compare the digests with.
+
+Once installed, root can check the copies at any time: `cd /volume1/@syno-restic/bin && sha256sum -c SHA256SUMS`.
+
+## Add a destination
+
+A destination is where the repositories live: a Google Drive or an SFTP account. Under **Destinations**:
+
+- **Add Google Drive.** It needs a Google OAuth client of your own: [docs/google-drive.md](docs/google-drive.md)
+  says how to make one, which access to choose (`drive.file` or `drive`) and how to authorize. In the form: a name,
+  the client ID and secret, the access, and the shared drive's ID if the backups go to one. **Show the
+  authorization command**, run it on any computer with a web browser and rclone, paste everything it prints into
+  «What rclone printed», **Save**. Without a refresh token from Google the backups would stop within the hour, so
+  the page refuses such a token.
+- **Add SFTP.** A name, the host, the port, the user, and a password or «A key made here». With a key, after **Save**
+  the page shows its public line: add it to `~/.ssh/authorized_keys` of that user on the server. The server's host
+  key is not checked (see «Trust»).
+
+**Test** lists the destination's top folders with rclone. Saving a destination again (a new token, a new password)
+makes every plan that uses it wait for approval, as each plan carries its own copy of its destination. A
+destination cannot be deleted while plans use it; deleting one removes the connection, never the backups.
+
+## Create a plan
+
+Under **Plans**, **New plan** opens a wizard of five steps:
+
+1. **Name and destination.** The plan's name; its ID, made from the name, which you can change until the plan is
+   saved (every snapshot is tagged `plan:<id>`); the destination; the folder in it that holds the repository.
+2. **Repository.** **Check** looks in that folder. With no repository there, the page proposes a random password
+   (you can type your own) and **Create the repository** makes it. With one there, type its password. Then
+   **Download the recovery kit**: Next stays disabled until you have it.
+3. **What to back up.** Shared folders, a folder inside one, or a path typed in; DSM's configuration; the system
+   database (PostgreSQL); the data of every installed package, or of the ones you choose.
+4. **Rules.** Exclude patterns, one a line, as restic reads them; how many daily, weekly, monthly and yearly
+   snapshots to keep, or all; an upload limit; under «Advanced», how much data a prune may rewrite.
+5. **Schedule.** The days and the time, and whether to email the run details: always, or only when a run fails.
+   DSM sends that mail with the email settings of Control Panel → Notification.
+
+**Save** writes the plan and asks your DSM password: with it the page creates the plan's task in Task Scheduler,
+`syno-restic: <name>`, run as root, whose command is
+
+```
+/volume1/@syno-restic/bin/syno-restic run backup <id> --sha256 <digest>
+```
+
+where `<digest>` is the SHA-256 of the plan as saved. From then on Task Scheduler runs the plan: the list shows it
+«Approved» with its next run, and **Run now** starts it at once.
+
+### What a run does
+
+A run backs up the sources, then forgets the snapshots beyond the plan's retention and prunes the repository.
+
+- Sources are paths under a shared folder (`/volumeN/<share>/...`) or under `/volumeN/@appconf`, `@appdata` or
+  `@apphome`; nothing else is accepted. A run fails without saving a snapshot when a shared folder source is
+  missing or empty: a locked encrypted share looks empty. A package's data folder may be empty, not missing.
+- Always left out, whatever the plan says: `@eaDir`, `#recycle`, `#snapshot`, `@tmp`, syno-restic's own data, and
+  any directory holding a `CACHEDIR.TAG`. Container Manager's data (`@appdata/ContainerManager`) holds image layers
+  and is usually better left out.
+- Only this NAS's snapshots tagged with this plan are ever forgotten, so several plans, or several NASes, can share
+  one repository.
+- DSM's configuration and the PostgreSQL dump are written to `/volumeN/@syno-restic/dumps/<id>/` before the backup
+  and backed up with the sources.
+
+## The recovery kit
+
+A text file, `syno-restic-recovery-<id>.txt`, with what it takes to read the backups from any computer, without
+the NAS: the repository, its password, the destination's rclone configuration with its credentials, and the two
+restic commands that list the snapshots and restore the latest one. Without the password nobody can read the
+backups and nothing can recover it: keep the kit off the NAS (a password manager, a printed copy). The wizard asks
+for it before a new plan is saved, and again whenever the destination, the folder or the password change;
+**Recovery kit** in the plan list downloads it again. Until milestone 4 brings restores to the page, the kit's
+commands are the way back.
+
+## The plan list and «Waiting for approval»
+
+Each plan shows its destination and folder, its state and its next run.
+
+- **Approved**: its task runs the plan as saved. **Run now**, **Edit**, **Recovery kit**, **Delete**.
+- **Waiting for approval**: the plan was saved, but its task still carries the digest of an earlier version. That
+  happens when you cancel the password at Save, when DSM refuses the password, and when a destination the plan uses
+  is saved again. The new version does not run until you press **Approve**, which asks the password, or save the
+  plan again. Meanwhile the task runs root's copy of the version approved before; if it never ran that version, it
+  has no copy, and the run is refused (exit 2, mailed if the plan emails its failures).
+- **Not scheduled**: Task Scheduler has no task for the plan (a new plan whose password was cancelled, or a task
+  deleted in Task Scheduler). **Edit** and **Save** create it.
+
+Every Save asks the password, even for one more exclude pattern: the password is the approval. The page finds a
+plan's task by its command, so a task renamed in Task Scheduler is still the plan's; two tasks for one plan get a
+warning. A schedule set in Task Scheduler that is not days and a time shows as a custom schedule, and saving the
+plan keeps it as it is. A task disabled in Task Scheduler says so in the list; enabling it again is done there.
+
+**Delete** deletes the plan's tasks and the plan. The backups stay in the destination, and root's copy of the plan
+stays in the state dir until «Prepare for uninstall».
+
+## Uninstall
+
+1. In syno-restic, under «Before you uninstall», press **Prepare for uninstall**. It lists what goes and asks for
+   confirmation. Then it deletes every task of syno-restic from Task Scheduler (every root task whose command is
+   `/volumeN/@syno-restic/bin/syno-restic run backup <id>`, with or without `--sha256`), asks your DSM password,
+   and runs a one-off root task that removes `/volumeN/@syno-restic`: the engine, root's copies of the plans with
+   their passwords and credentials, the cache, the run records and the logs. A backup running at that moment
+   fails. Tasks made by hand for `run check` or `run prune` are not touched: delete them in Task Scheduler.
+2. Uninstall the package in Package Center. The package carries a note for DSM to show first, saying to do step 1.
+
+Skipping step 1 leaves the tasks and the engine behind, and the engine lives outside the package: a task left
+behind keeps running root's copy of its plan after the package is gone.
+
+**What stays.** Uninstalled with `synopkg uninstall` from a root shell, DSM keeps the package's data directories and
+its user `syno-restic`. `/volumeN/@appdata/syno-restic` then still holds the destinations, with their tokens, keys
+and passwords, and the plans as last saved, with their repository passwords, readable by that user. Package Center
+may ask whether to keep the package's data; what it removes when told not to has not been checked yet. To remove
+them by hand, as root, with your volume in place of `volume1`:
 
 ```sh
-ROOT=/volume1/@syno-restic
+rm -rf /volume1/@appconf/syno-restic /volume1/@appdata/syno-restic /volume1/@apphome/syno-restic \
+  /volume1/@appshare/syno-restic
 ```
 
+The backups stay in their destinations either way.
+
+## Trust
+
+**What root runs.** Task Scheduler runs one command per plan as root:
+`/volumeN/@syno-restic/bin/syno-restic run backup <id> --sha256 <digest>`. A local administrator approved both
+halves of it by typing the DSM password:
+
+- the engine in `/volumeN/@syno-restic/bin`: root's own copy, installed by the approval script after checking each
+  program against the digest the page showed;
+- the plan, by its digest in the task's command, which only an administrator with the password can change. Root
+  takes the plan the package wrote only when its bytes hash to that digest, keeps its own copy, and runs that
+  copy. An edit nobody approved waits; a plan changed behind the administrator's back, with no approved copy left,
+  is refused (exit 2) without restic ever starting, and the error shows nothing of its content.
+
+With the package's user compromised and no administrator at the keyboard, root keeps doing what was approved. Root
+also checks every plan it takes: sources only in shared folders and package data folders; destinations only Google
+Drive and SFTP, with a fixed set of options and nothing that runs a local command or names a local file. Root never
+runs or writes anything in a directory the package's user can write.
+
+**What it does not cover.**
+
+- **The page belongs to the package's user.** DSM installs a package's files owned by the package's own user, and
+  every upgrade sets them back. A compromised package process could alter the page an administrator opens next,
+  and read the DSM password typed into it. That holds for every DSM 7 third-party package with a web page; the
+  approvals make sure root does nothing new without an administrator's visit. The digests the page shows are as
+  trustworthy as the page: compare them with a release's.
+- **The package's user holds the secrets**: the destinations' credentials (Drive tokens and client secrets, SFTP
+  keys and passwords) and the repository passwords, to test destinations and check repositories for the page.
+  Whoever takes over that user can read the backups already taken and, with the destinations' credentials, delete
+  them.
+- **SFTP host keys are not verified** (rclone's default): a machine that poses as the server receives the uploads,
+  which restic has encrypted, and the password if the destination logs in with one. Prefer «A key made here».
+- **Local administrators only.** The page and its API refuse whoever is not in DSM's local `administrators` group,
+  domain and LDAP administrators included.
+- **DSM's CSRF protection must stay on** (Control Panel → Security). The API refuses forgeable requests on its own,
+  but what DSM's session check accepts with that option off has never been measured.
+- **«Prepare for uninstall» has never been run on a NAS with live plans.** Its root script is tested as root in CI,
+  and the page runs it the way it runs the engine approval.
+
+## Where things live
+
 ```
-$ROOT/                       root:root  700
-  bin/                       root:root  755   syno-restic, restic, rclone (the engine)
-  etc/config.json            root:root  600   the plans
-  etc/rclone.conf            root:root  600   the rclone remotes (cloud credentials)
-  etc/<plan>/password        root:root  600   the repository password of plan <plan>
-  cache/  tmp/               root:root  700   restic's cache, TMPDIR of restic and rclone
-  run/                       root:root  700   <plan>.lock, <plan>.progress
-  dumps/<plan>/              root:root  700   DSM config and PostgreSQL dumps, staged before a backup
-  runs/<plan>/<UTC>.json     root:root  600   run record, one per run (the last 60 are kept)
-  logs/<plan>/<UTC>.log      root:root  600   run log, one per run (the last 60 are kept)
-```
+/var/packages/syno-restic/var/      the package's user, 700
+  remotes/<name>.conf               one destination, as rclone reads it
+  plans/<id>.json                   each plan as last saved: what root takes once approved
+  cache/                            restic's cache for the page's own checks
 
-The engine refuses to run (exit 2) when `config.json`, `rclone.conf` or a password file is not owned by root or is
-group- or world-writable. The engine, restic and rclone write nowhere outside `$ROOT`.
-
-### Install or upgrade the engine
-
-CI publishes, for each release, `syno-restic-engine_<version>_<arch>.tar.gz` (`arch` is `amd64` for an Intel NAS,
-`arm64` for an ARM one: `uname -m` says `x86_64` or `aarch64`) and `SHA256SUMS-<arch>`, which holds the tarball's
-checksum and one line per extracted file. Download both from the release page into a directory of your own, then:
-
-```sh
-ROOT=/volume1/@syno-restic
-ARCH=amd64        # or arm64
-VERSION=0.0.5     # the release you downloaded
-DL=/volume1/@syno-restic-download   # where the two files are
-umask 077
-mkdir -p "$ROOT"/etc "$ROOT"/cache "$ROOT"/tmp && chown root:root "$ROOT" && chmod 700 "$ROOT"
-
-# 1. the download matches the published checksum
-cd "$DL" && sha256sum -c --ignore-missing SHA256SUMS-$ARCH
-
-# 2. extract next to bin/, and check each extracted file against the same sums
-rm -rf "$ROOT/bin.new" && mkdir "$ROOT/bin.new"
-tar -C "$ROOT/bin.new" -xzf "$DL/syno-restic-engine_${VERSION}_$ARCH.tar.gz"
-(cd "$ROOT/bin.new" && sha256sum -c --ignore-missing "$DL/SHA256SUMS-$ARCH")
-
-# 3. root-owned, then swapped in
-chown -R root:root "$ROOT/bin.new" && chmod 755 "$ROOT/bin.new" "$ROOT"/bin.new/*
-rm -rf "$ROOT/bin.old"; [ -d "$ROOT/bin" ] && mv "$ROOT/bin" "$ROOT/bin.old"
-mv "$ROOT/bin.new" "$ROOT/bin"
-"$ROOT/bin/syno-restic" version
-```
-
-The checksums come from the same place as the tarball, so they catch a damaged download, not a compromised
-release: take the release from the project's GitHub page. A CI run's `engine-<arch>` artifact has the same files
-with the checksums named `SHA256SUMS`; it is kept 7 days for a run on `main` and 1 day for any other
-branch or tag. An upgrade is the same commands with the new `VERSION`; delete `bin.old`
-once the next scheduled run has worked.
-
-### Rclone remotes
-
-`etc/rclone.conf` is rclone's own config file. Make it with the rclone you just installed, then lock it down:
-
-```sh
-ROOT=/volume1/@syno-restic
-RCLONE_CONFIG="$ROOT/etc/rclone.conf" "$ROOT/bin/rclone" config   # see rclone.org/docs for your provider
-chown root:root "$ROOT/etc/rclone.conf" && chmod 600 "$ROOT/etc/rclone.conf"
-```
-
-A plan whose repository is a local path or an SFTP/REST URL needs no remote, but the file must exist (it can be
-empty: `: > "$ROOT/etc/rclone.conf"` before the chown/chmod above).
-
-### Repository password and `restic init`
-
-One password per plan. Generate it, and keep a copy off the NAS (a password manager, a printed sheet):
-**without the password the backup is unreadable**, and nothing can recover it.
-
-```sh
-ROOT=/volume1/@syno-restic
-PLAN=documents
-umask 077
-mkdir -p "$ROOT/etc/$PLAN"
-head -c 32 /dev/urandom | base64 > "$ROOT/etc/$PLAN/password"
-chown -R root:root "$ROOT/etc/$PLAN" && chmod 600 "$ROOT/etc/$PLAN/password"
-cat "$ROOT/etc/$PLAN/password"        # copy it somewhere safe now
+/volumeN/@syno-restic/              root, 711: the state dir, on the package's volume
+  bin/                              755   syno-restic, restic, rclone, SHA256SUMS: the approved engine
+  etc/<id>/bundle.json              600   root's copy of the plan
+  etc/<id>/rclone.conf              600   written from it; rclone refreshes Drive's token here
+  etc/<id>/rclone.sha256            600   which copy rclone.conf was written from
+  cache/  tmp/                      700   restic's cache, TMPDIR of restic and rclone
+  run/                              700   <id>.lock, <id>.progress
+  dumps/<id>/                       700   DSM configuration and PostgreSQL dumps, staged before a backup
+  runs/<id>/<UTC>.json              600   one record per run (the last 60 are kept)
+  logs/<id>/<UTC>.log               600   one log per run (the last 60 are kept)
 ```
 
-The engine never creates a repository: `run backup` fails on one that does not exist. Create it once, with the
-same environment and options the engine uses (`REPO` is the plan's `repository`, for example `rclone:gdrive:backup`
-or a local path):
-
-```sh
-ROOT=/volume1/@syno-restic
-PLAN=documents
-REPO=rclone:gdrive:backup
-RCLONE_CONFIG="$ROOT/etc/rclone.conf" RCLONE_DRIVE_STOP_ON_UPLOAD_LIMIT=true TMPDIR="$ROOT/tmp" \
-  "$ROOT/bin/restic" init -r "$REPO" --password-file "$ROOT/etc/$PLAN/password" \
-  --cache-dir "$ROOT/cache" -o rclone.program="$ROOT/bin/rclone"
-```
-
-### `config.json`
-
-`etc/config.json`, root:root 600 (`chown root:root "$ROOT/etc/config.json" && chmod 600 "$ROOT/etc/config.json"`
-after writing it). Unknown keys are refused, so a typo cannot silently turn a rule off.
-
-```json
-{
-  "version": 1,
-  "plans": [
-    {
-      "id": "documents",
-      "repository": "rclone:gdrive:backup",
-      "sources": ["/volume1/documents", "/volume1/@appdata/notes"],
-      "excludes": ["*.tmp", "/volume1/documents/scratch"],
-      "retention": {"daily": 7, "weekly": 4, "monthly": 12, "yearly": 3, "keep_all": false},
-      "upload_limit_kib": 0,
-      "prune_max_repack": "5G",
-      "dsm_config": true,
-      "postgres": false,
-      "check_subset": "1/20"
-    }
-  ]
-}
-```
-
-- `version`: must be `1`; anything else is refused.
-- `id`: the plan's name, `[a-z0-9-]`, 1 to 32 characters, unique; it names `etc/<id>/`, the lock, runs and logs, and
-  tags every snapshot `plan:<id>`.
-- `repository`: the restic repository (`-r`): a local path, `rclone:<remote>:<path>`, `sftp:...`.
-- `sources`: what to back up. Each is a path under a shared folder (`/volumeN/<share>/...`) or under
-  `/volumeN/@appconf`, `@appdata` or `@apphome`. Anything else is refused, and so is a package's `syno-restic` dir.
-  The run fails, creating no snapshot, if a source is missing or empty (a locked encrypted share looks empty).
-  Container Manager's data dir (`@appdata/ContainerManager`) holds image layers and is usually better left out.
-- `excludes`: extra restic `--exclude` patterns. Always excluded, whatever you write: `@eaDir`, `#recycle`,
-  `#snapshot`, `@tmp`, the package's own data dirs, and any directory holding a `CACHEDIR.TAG`
-  (`--exclude-caches`).
-- `retention`: how many `daily`, `weekly`, `monthly`, `yearly` snapshots `forget` keeps (0 = not kept, -1 =
-  unlimited); `keep_all: true` keeps everything and must then be the only setting. Without `keep_all`, at least one
-  count must be non-zero, or the config is refused. Only snapshots of this host
-  tagged with this plan are ever forgotten.
-- `upload_limit_kib`: upload cap in KiB/s for backup and prune, 0 for none.
-- `prune_max_repack`: restic's `--max-repack-size` for the prune that follows `forget` and for `run prune` (empty
-  for no cap; digits with an optional `k`, `M`, `G` or `T`, otherwise refused).
-- `dsm_config`: also back up DSM's configuration export and the list of installed packages (staged in
-  `dumps/<id>/`).
-- `postgres`: also back up a dump of the system PostgreSQL (`pg_dumpall`).
-- `check_subset`: restic's `--read-data-subset` for `run check` (`"1/20"`, `"5%"`); empty checks the repository
-  structure only.
-
-### Task Scheduler
-
-In DSM: Control Panel, Task Scheduler, Create, Scheduled Task, User-defined script.
-
-- General: user **root**.
-- Schedule: as you like. Use another task for `prune` (for example weekly) and one for `check` (monthly).
-- Task Settings, Run command (the literal path, the task does not see your shell's variables):
-
-  ```
-  /volume1/@syno-restic/bin/syno-restic run backup documents
-  ```
-
-- A `check` or `prune` that finds the plan busy (a backup is running) is skipped with exit 0 and no mail, so
-  schedule them well away from the backup.
-- Task Settings: tick **Send run details by email** and **Send run details only when the script terminates
-  abnormally**. A non-zero exit then mails you; a quiet run costs nothing.
-
-`run <op> <plan> --root DIR` takes a state directory other than `/volume1/@syno-restic`. Run it by hand the same
-way to try a plan; it prints one result line on stderr.
+The engine refuses to run (exit 2) when root's copy of the plan or its `rclone.conf` is not owned by root or is
+group- or world-writable. The engine, restic and rclone write nowhere outside the state dir.
 
 ### Exit codes, records and logs
 
@@ -189,24 +252,132 @@ way to try a plan; it prints one result line on stderr.
 | ---- | ------- |
 | 0 | Done: a snapshot was saved (also when some files were unreadable, restic's exit 3, noted in the record), or `prune`/`check` succeeded, or the run was skipped because another run of the plan holds the lock and made progress in the last 24 hours. |
 | 1 | Anything else that failed: restic, rclone or a dump failed, or another run holds the lock and has not moved for 24 hours. |
-| 2 | Refused before any work: bad config, unknown plan, a secret file not owned by root or group/world-writable, an unacceptable or empty source, a locked encrypted share. |
+| 2 | Refused before any work: the plan is not the approved one, or is missing, invalid, or written for a newer engine; root's copy is not root's or is writable by others; a source is unacceptable, missing or empty; an encrypted share is locked. |
 
-Every run that gets the lock writes `$ROOT/runs/<plan>/<UTC timestamp>.json` (plan, op, start and finish times,
-exit code, error, restic's summary) and `$ROOT/logs/<plan>/<UTC timestamp>.log` (restic and rclone output). A run
-refused before the lock, or skipped behind another run, leaves only its line on stderr, which Task Scheduler mails.
+Every run that gets the plan's lock writes `runs/<id>/<UTC timestamp>.json` (plan, operation, start and finish
+times, exit code, error, restic's summary) and `logs/<id>/<UTC timestamp>.log` (restic's and rclone's output), also
+when the plan or its sources are refused. A run refused before it takes the lock (a malformed command), or skipped
+behind another run of the plan, leaves only its line on stderr, which is what Task Scheduler mails.
 
-### Residual risk
+## Plans by hand
 
-DSM gives the package user ownership of the package's files, and an upgrade undoes any `chown` of them. Root
-therefore never runs anything from the package: the engine above is a root-owned copy outside it, and the tasks
-call that copy. What stays package-writable is the interface's files under the package directory: a compromised package process
-could tamper with the page an admin opens next. That is true of every DSM 7 third-party package with a web
-interface. Nothing root runs depends on those files; milestone 2 adds an engine install the admin approves and
-that is checked against a digest.
+The engine also runs a plan no page wrote: root's copy written by root itself, in
+`/volumeN/@syno-restic/etc/<id>/bundle.json`, and a task without `--sha256`. That is how a milestone 1 plan keeps
+running across the upgrade. The engine comes from the page's approval, as above.
+
+### The bundle
+
+`etc/<id>/bundle.json` holds the plan, its repository password and its destination. Write it as root, then
+`chown root:root` it and `chmod 600` it, in a directory `etc/<id>/` of mode 700. Unknown keys are refused, so a typo
+cannot silently turn a rule off.
+
+```json
+{
+  "version": 2,
+  "plan": {
+    "id": "docs",
+    "name": "Documents",
+    "repository": "rclone:offsite:backups/nas",
+    "sources": ["/volume1/docs", "/volume1/@appdata/notes"],
+    "excludes": ["*.tmp", "/volume1/docs/scratch"],
+    "retention": {"daily": 7, "weekly": 4, "monthly": 12, "yearly": 3, "keep_all": false},
+    "upload_limit_kib": 0,
+    "prune_max_repack": "50G",
+    "dsm_config": true,
+    "postgres": false,
+    "check_subset": "1/20"
+  },
+  "password": "correct horse battery staple",
+  "remote": {
+    "name": "offsite",
+    "type": "sftp",
+    "options": {
+      "host": "backup.example",
+      "port": "22",
+      "user": "nas",
+      "shell_type": "none",
+      "key_pem": "-----BEGIN PRIVATE KEY-----\\n...\\n-----END PRIVATE KEY-----\\n"
+    }
+  }
+}
+```
+
+- `version`: `2`; an engine refuses any other.
+- `plan.id`: `[a-z0-9-]`, 1 to 32 characters; it names `etc/<id>/`, the lock, the records and the logs, and tags
+  every snapshot `plan:<id>`. `plan.name`: 1 to 64 characters.
+- `plan.repository`: `rclone:<remote name>:<path>`, the only kind accepted.
+- `plan.sources`, `plan.excludes`: what to back up and extra restic `--exclude` patterns, as in «What a run does».
+- `plan.retention`: how many `daily`, `weekly`, `monthly` and `yearly` snapshots `forget` keeps (0 = none, -1 = no
+  limit); `keep_all: true` keeps everything and must then be the only setting; otherwise at least one count is not
+  0.
+- `plan.upload_limit_kib`: upload cap in KiB/s for backup and prune, 0 for none.
+- `plan.prune_max_repack`: restic's `--max-repack-size` for the prune after `forget` and for `run prune` (digits
+  with an optional `k`, `M`, `G` or `T`; empty for no cap).
+- `plan.dsm_config`: also back up DSM's configuration export and the list of installed packages.
+  `plan.postgres`: also back up a dump of the system PostgreSQL (`pg_dumpall`).
+- `plan.check_subset`: restic's `--read-data-subset` for `run check` (`"1/20"`, `"5%"`); empty checks the
+  repository's structure only.
+- `password`: the repository's password.
+- `remote`: `name` (1 to 32 of `a-z0-9-`, the name in `repository`), `type`, and `options`, each on one line:
+
+  | type | required | optional |
+  |---|---|---|
+  | `drive` | `client_id`, `client_secret`, `scope` (`drive.file` or `drive`), `token` (rclone's JSON, with a `refresh_token`) | `team_drive`, `root_folder_id` |
+  | `sftp` | `host`, `user`, `shell_type` = `none`, and `pass` (as `rclone obscure` writes it) or `key_pem` (the PEM key with each line break written as `\n`) | `port` |
+
+  Every option value is a JSON string: a token's quotes go in as `\"`, and `key_pem`'s `\n` as `\\n`.
+
+The engine writes `etc/<id>/rclone.conf` from the bundle by itself, and writes it again only when the bundle
+changes. The engine never creates a repository. To make one, put the same remote in a scratch rclone config and
+let restic ask the new password:
+
+```sh
+ROOT=/volume1/@syno-restic
+umask 077
+RCLONE_CONFIG="$ROOT/tmp/setup.conf" "$ROOT/bin/rclone" config      # see rclone.org/docs for your provider
+RCLONE_CONFIG="$ROOT/tmp/setup.conf" TMPDIR="$ROOT/tmp" "$ROOT/bin/restic" init \
+  -r rclone:offsite:backups/nas --cache-dir "$ROOT/cache" -o rclone.program="$ROOT/bin/rclone"
+rm "$ROOT/tmp/setup.conf"     # once its options are in the bundle
+```
+
+### The task
+
+In DSM: Control Panel, Task Scheduler, Create, Scheduled Task, User-defined script. General: user **root**.
+Task Settings, Run command:
+
+```
+/volume1/@syno-restic/bin/syno-restic run backup docs
+```
+
+Without `--sha256` the engine runs root's copy as it is, never reads what the package saved, and refuses (exit 2)
+when there is no copy. Tick **Send run details by email** and **Send run details only when the script terminates
+abnormally**: a failed run then mails you. `run prune docs` and `run check docs` take the same form; the page
+schedules only backups, which already forget and prune. A `check` or `prune` that finds the plan busy is skipped
+with exit 0, so schedule them away from the backup.
+
+The page does not list a plan it did not save. A plan made in the page with the same ID adopts the task: Save puts
+`--sha256` in its command, and the next run replaces root's copy with the approved one. «Prepare for uninstall»
+deletes the task and root's copy like any other.
+
+`run <backup|prune|check> <id> [--root DIR] [--staged DIR] [--sha256 HEX]`: `--root` is the state dir (by default
+the parent of the directory holding the engine), `--staged` where the package saves its plans
+(`/var/packages/syno-restic/var/plans`). Run it by hand the same way to try a plan; it prints one result line on
+stderr.
+
+### From milestone 1
+
+The 0.2 engine reads none of milestone 1's `etc/config.json`, `etc/rclone.conf` and `etc/<id>/password`: a
+milestone 1 task is refused (exit 2) until `etc/<id>/bundle.json` exists. Write the bundle from those three files
+before approving the new engine, and the task misses no run: the plan's entry in `config.json` plus a `name`, the
+password file's content as `password`, and the plan's section of `rclone.conf` as `remote`, with only the options of
+the table above. A milestone 1 repository that is a local path or an `sftp:` URL cannot go in a bundle. Once a run
+has worked with the bundle, delete the three old files.
 
 ## Development
 
-The engine is a Go binary (`cmd/syno-restic`). Tests run in GitHub Actions: `tools/ci-test.sh` pushes the current
-branch and waits for the run on that commit.
+The engine is a Go binary (`cmd/syno-restic`), also the package's API (a CGI); the page is plain ES modules in
+`ui/`, with no dependencies and no build step. Tests run in GitHub Actions: `tools/ci-test.sh` pushes the current
+branch and waits for the run on that commit. `node tools/preview.mjs` serves the page with fixture data on
+`http://127.0.0.1:8765/webman/3rdparty/syno-restic/index.html`.
 
 MIT licensed.

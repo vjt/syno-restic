@@ -1,0 +1,10 @@
+[
+  {
+    "step_title": "Prima di disinstallare",
+    "items": [
+      {
+        "desc": "Prima apri syno-restic e usa «Prepara la disinstallazione»: rimuove le attività pianificate e il motore di root. Le attività rimaste indietro falliscono e DSM ti manda una mail."
+      }
+    ]
+  }
+]

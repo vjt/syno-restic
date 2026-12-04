@@ -38,7 +38,8 @@
           },
           "public_key": "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIExample syno-restic",
           "plans": [
-            "docs"
+            "docs",
+            "homes"
           ]
         }
       ]
@@ -129,6 +130,32 @@
           "destination": "cloud",
           "path": "photo",
           "sha256": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc"
+        },
+        {
+          "plan": {
+            "id": "homes",
+            "name": "Home folders",
+            "repository": "rclone:offsite:backups/homes",
+            "sources": [
+              "/volume1/homes"
+            ],
+            "excludes": [],
+            "retention": {
+              "daily": 7,
+              "weekly": 4,
+              "monthly": 12,
+              "yearly": 0,
+              "keep_all": false
+            },
+            "upload_limit_kib": 0,
+            "prune_max_repack": "50G",
+            "dsm_config": false,
+            "postgres": false,
+            "check_subset": ""
+          },
+          "destination": "offsite",
+          "path": "backups/homes",
+          "sha256": "dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd"
         }
       ]
     }
@@ -176,5 +203,9 @@
     "data": {
       "sha256": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
     }
+  },
+  "plans.delete": {
+    "success": true,
+    "data": {}
   }
 }

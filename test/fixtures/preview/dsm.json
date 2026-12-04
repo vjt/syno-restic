@@ -5,13 +5,16 @@
   "SYNO.Core.TaskScheduler.Root set": {"success": true},
   "SYNO.Core.TaskScheduler run": {"success": true},
   "SYNO.Core.TaskScheduler delete": {"success": true},
-  "SYNO.Core.TaskScheduler list": {"success": true, "data": {"total": 2, "tasks": [
+  "SYNO.Core.TaskScheduler list": {"success": true, "data": {"total": 3, "tasks": [
     {"id": 1, "name": "Auto S.M.A.R.T. Test", "owner": "root", "real_owner": "root", "type": "custom", "enable": true,
      "action": "Quick S.M.A.R.T. test", "next_trigger_time": "2026-12-07 00:00", "can_run": true, "can_edit": true,
      "can_delete": true},
     {"id": 6, "name": "syno-restic: Documents", "owner": "root", "real_owner": "root", "type": "script", "enable": true,
      "action": "Run: /volume1/@syno-restic/bin/syno-restic run backup docs --sha256 aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
-     "next_trigger_time": "2026-12-04 22:30", "can_run": true, "can_edit": true, "can_delete": true}
+     "next_trigger_time": "2026-12-04 22:30", "can_run": true, "can_edit": true, "can_delete": true},
+    {"id": 7, "name": "syno-restic:   Photos ", "owner": "root", "real_owner": "root", "type": "script", "enable": true,
+     "action": "Run: /volume1/@syno-restic/bin/syno-restic run backup photo --sha256 eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
+     "next_trigger_time": "2026-12-05 01:00", "can_run": true, "can_edit": true, "can_delete": true}
   ]}},
   "SYNO.Core.TaskScheduler get": {"success": true, "data": {
     "id": 6, "name": "syno-restic: Documents", "owner": "root", "type": "script", "enable": true,

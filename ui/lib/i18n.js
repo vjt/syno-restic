@@ -212,6 +212,58 @@ export const STRINGS = {
     "wizard.saving": "Saving…",
     "wizard.unapproved":
       "The plan is saved but waits for approval: {error}. Save asks again; Cancel leaves it waiting.",
+    "plans.loading": "Reading the plans…",
+    "plans.load_failed": "Cannot read the plans: {error}",
+    "plans.none": "No plan yet.",
+    "plans.engine_first": "Install the engine first: until then no plan can be created or approved.",
+    "plans.col.name": "Name",
+    "plans.col.where": "Destination and folder",
+    "plans.col.state": "State",
+    "plans.col.next": "Next run",
+    "plans.state.approved": "Approved",
+    "plans.state.pending": "Waiting for approval",
+    "plans.state.unscheduled": "Not scheduled: Edit it and Save to schedule it.",
+    "plans.state.disabled": "Its task is disabled in Task Scheduler: it does not run until you enable it there.",
+    "plans.duplicates": "These tasks run this plan too: {names}. Delete them in Task Scheduler.",
+    "plans.run": "Run now",
+    "plans.approve": "Approve",
+    "plans.kit": "Recovery kit",
+    "plans.started": "{name}: the backup started.",
+    "plans.run_failed": "{name} did not start: {error}",
+    "plans.approved": "{name} approved: its task runs the plan as saved.",
+    "plans.approve_failed": "{name} is not approved: {error}",
+    "plans.kit_done": "Recovery kit downloaded: {filename}",
+    "plans.kit_failed": "No recovery kit for {name}: {error}",
+    "plans.delete_confirm":
+      "Delete the plan {name} and its scheduled task? The backups already taken stay in the destination.",
+    "plans.deleted": "{name} deleted.",
+    "plans.delete_failed": "{name} is not deleted: {error}",
+    "cleanup.title": "Before you uninstall",
+    "cleanup.intro":
+      "Uninstalling the package leaves its scheduled tasks and the root-owned engine behind: remove them here first.",
+    "cleanup.prepare": "Prepare for uninstall",
+    "cleanup.reading": "Reading Task Scheduler…",
+    "cleanup.goes": "This removes:",
+    "cleanup.tasks": "Every scheduled task of syno-restic: {names}.",
+    "cleanup.tasks_none": "Every scheduled task of syno-restic: there is none now.",
+    "cleanup.engine": "The engine, in {dir}.",
+    "cleanup.copies": "Root's copies of the plans, its cache and its logs, in {dir}.",
+    "cleanup.running": "A backup running now fails.",
+    "cleanup.kept":
+      "The plans and the destinations stay in the package: DSM asks whether to keep them when you uninstall it. " +
+      "If you keep them, the destinations stay on the NAS with their credentials.",
+    "cleanup.remove": "Remove",
+    "cleanup.removing": "Removing…",
+    "cleanup.done":
+      "You can uninstall the package now: DSM asks whether to keep the plans and destinations. If you keep them, " +
+      "the destinations stay on the NAS with their credentials.",
+    "cleanup.timeout":
+      "The scheduled tasks are deleted, but the engine is still there after two minutes: press «Prepare for " +
+      "uninstall» again.",
+    "cleanup.no_password":
+      "The scheduled tasks are deleted; the engine stays until you press «Prepare for uninstall» again and give " +
+      "the password.",
+    "cleanup.failed": "Not finished: {error}. Press «Prepare for uninstall» again.",
   },
   it: {
     session_expired: "La sessione DSM è scaduta: accedi di nuovo a DSM, poi riprova.",
@@ -431,6 +483,60 @@ export const STRINGS = {
     "wizard.saving": "Salvataggio…",
     "wizard.unapproved":
       "Il piano è salvato ma attende l'approvazione: {error}. Salva la chiede di nuovo; Annulla lo lascia in attesa.",
+    "plans.loading": "Lettura dei piani…",
+    "plans.load_failed": "Impossibile leggere i piani: {error}",
+    "plans.none": "Ancora nessun piano.",
+    "plans.engine_first": "Prima installa il motore: fino ad allora nessun piano si può creare né approvare.",
+    "plans.col.name": "Nome",
+    "plans.col.where": "Destinazione e cartella",
+    "plans.col.state": "Stato",
+    "plans.col.next": "Prossima esecuzione",
+    "plans.state.approved": "Approvato",
+    "plans.state.pending": "In attesa di approvazione",
+    "plans.state.unscheduled": "Non pianificato: modificalo e salva per pianificarlo.",
+    "plans.state.disabled":
+      "La sua attività è disattivata in Utilità di pianificazione: non parte finché non la riattivi lì.",
+    "plans.duplicates": "Anche queste attività eseguono questo piano: {names}. Eliminale in Utilità di pianificazione.",
+    "plans.run": "Esegui ora",
+    "plans.approve": "Approva",
+    "plans.kit": "Kit di ripristino",
+    "plans.started": "{name}: il backup è partito.",
+    "plans.run_failed": "{name} non è partito: {error}",
+    "plans.approved": "{name} approvato: la sua attività esegue il piano come è stato salvato.",
+    "plans.approve_failed": "{name} non è approvato: {error}",
+    "plans.kit_done": "Kit di ripristino scaricato: {filename}",
+    "plans.kit_failed": "Nessun kit di ripristino per {name}: {error}",
+    "plans.delete_confirm":
+      "Eliminare il piano {name} e la sua attività pianificata? I backup già fatti restano nella destinazione.",
+    "plans.deleted": "{name} eliminato.",
+    "plans.delete_failed": "{name} non è eliminato: {error}",
+    "cleanup.title": "Prima di disinstallare",
+    "cleanup.intro":
+      "Disinstallare il pacchetto lascia indietro le sue attività pianificate e il motore di root: prima " +
+      "rimuovili da qui.",
+    "cleanup.prepare": "Prepara la disinstallazione",
+    "cleanup.reading": "Lettura di Utilità di pianificazione…",
+    "cleanup.goes": "Questo rimuove:",
+    "cleanup.tasks": "Tutte le attività pianificate di syno-restic: {names}.",
+    "cleanup.tasks_none": "Tutte le attività pianificate di syno-restic: ora non ce n'è nessuna.",
+    "cleanup.engine": "Il motore, in {dir}.",
+    "cleanup.copies": "Le copie dei piani che tiene root, la sua cache e i suoi log, in {dir}.",
+    "cleanup.running": "Un backup in corso non riesce.",
+    "cleanup.kept":
+      "I piani e le destinazioni restano nel pacchetto: quando lo disinstalli DSM chiede se tenerli. Se li " +
+      "tieni, le destinazioni restano sul NAS con le loro credenziali.",
+    "cleanup.remove": "Rimuovi",
+    "cleanup.removing": "Rimozione in corso…",
+    "cleanup.done":
+      "Ora puoi disinstallare il pacchetto: DSM chiede se tenere i piani e le destinazioni. Se li tieni, le " +
+      "destinazioni restano sul NAS con le loro credenziali.",
+    "cleanup.timeout":
+      "Le attività pianificate sono eliminate, ma dopo due minuti il motore è ancora lì: premi di nuovo " +
+      "«Prepara la disinstallazione».",
+    "cleanup.no_password":
+      "Le attività pianificate sono eliminate; il motore resta finché non premi di nuovo «Prepara la " +
+      "disinstallazione» e dai la password.",
+    "cleanup.failed": "Non è finito: {error}. Premi di nuovo «Prepara la disinstallazione».",
   },
 };
 

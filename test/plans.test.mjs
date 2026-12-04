@@ -182,8 +182,8 @@ test("a plan whose task is disabled in Task Scheduler says so, and shows no next
   assert.deepEqual(shown.state, ["plans.state.approved", "plans.state.disabled"]);
   assert.equal(shown.nextRun, "");
   assert.deepEqual(actionNames(shown), ["run", "edit", "kit", "delete"]);
-  const waiting = planRow({ entry: photo, match: { task: { ...task7, enable: false }, duplicates: [], state: "pending" } });
-  assert.deepEqual(waiting.state, ["plans.state.pending", "plans.state.disabled"]);
+  const match = { task: { ...task7, enable: false }, duplicates: [], state: "pending" };
+  assert.deepEqual(planRow({ entry: photo, match }, true).state, ["plans.state.pending", "plans.state.disabled"]);
 });
 
 test("Approve waits for the engine: disabled until it is the package's, the rest of the row as it is", () => {

@@ -2,7 +2,7 @@
 // up, rules, schedule), then the save and the approval of the plan's task [pin]. Next waits until saveKeys reports
 // nothing of the step on screen; Save waits until it reports nothing at all. The logic is ui/lib/wizard.js's.
 
-import { errorText, h } from "../lib/dom.js";
+import { errorText, h, saveFile } from "../lib/dom.js";
 import { draftFromPlan, emptyDraft, slug } from "../lib/plan.js";
 import { describe } from "../lib/schedule.js";
 import {
@@ -26,8 +26,6 @@ const COUNTS = ["daily", "weekly", "monthly", "yearly"];
 const PACKAGE_MODES = ["none", "all", "some"];
 // Monday first; DSM counts the days from Sunday, 0.
 const WEEK = [1, 2, 3, 4, 5, 6, 0];
-// How long the address of a downloaded kit lives: long enough for the browser to take the file.
-const KIT_URL_MS = 1000;
 
 const pad = (n) => String(n).padStart(2, "0");
 const randomBytes = (n) => crypto.getRandomValues(new Uint8Array(n));
@@ -42,17 +40,6 @@ const labelled = (text, control, hint = null) => h("label", {}, text, control, h
 function check(text, checked, onChange, { hint = null, disabled = false, type = "checkbox", name = null } = {}) {
   const input = h("input", { type, name, checked, disabled, onchange: (e) => onChange(e.target.checked) });
   return h("label", { class: "check" }, input, text, hint && h("small", {}, hint));
-}
-
-/** `text` given to the browser to save as `filename`, from a link in `container` (outside a modal dialog is inert). */
-function saveFile(container, filename, text) {
-  const url = URL.createObjectURL(new Blob([text], { type: "text/plain;charset=utf-8" }));
-  const link = h("a", { href: url, download: filename, hidden: true });
-  container.append(link);
-  link.click();
-  link.remove();
-  // The kit holds the repository's password: its address goes once the browser has the file.
-  setTimeout(() => URL.revokeObjectURL(url), KIT_URL_MS);
 }
 
 /**

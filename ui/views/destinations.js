@@ -218,7 +218,10 @@ export function mountDestinations(el, ctx) {
     const { name, public_key: line = "", plans_changed: changed = [] } = reply;
     const outcome = note("");
     const lines = [note(t("dest.saved", { name }))];
-    if (changed.length) lines.push(note(t("dest.plans_changed", { plans: changed.join(", ") }), "warn"));
+    if (changed.length) {
+      lines.push(note(t("dest.plans_changed", { plans: changed.join(", ") }), "warn"));
+      ctx.reloadPlans();
+    }
     load();
     if (!line) {
       report.replaceChildren(...lines, outcome);

@@ -1,5 +1,7 @@
 // The page: DSM's session, the package's API, the engine banner, and the views, each drawn into its section from
-// `ctx` = {api, dsm, t, status, engine, stateDir, engineCurrent, askPassword, refresh}.
+// `ctx` = {api, dsm, t, status, engine, stateDir, engineCurrent, askPassword, refresh, reloadPlans}. refresh() draws
+// the page again; reloadPlans(), set by the plans' view, reads only the plan list again (a destination saved with
+// plans on it makes them wait for approval), leaving the other sections and any form open in them alone.
 
 import { createDsm } from "./lib/dsm.js";
 import { createApi, ApiError } from "./lib/api.js";
@@ -8,7 +10,7 @@ import { t, setLang, pickLang } from "./lib/i18n.js";
 import { runOnce } from "./lib/approve.js";
 import { engineState, installScript, isCurrent } from "./lib/engine.js";
 import { mountDestinations } from "./views/destinations.js";
-import { openWizard } from "./views/wizard.js";
+import { mountMaintenance, mountPlans } from "./views/plans.js";
 
 const RELEASES = "https://github.com/vjt/syno-restic/releases";
 const PROGRAMS = ["syno-restic", "restic", "rclone"];
@@ -18,6 +20,7 @@ const INSTALL_TASK = "syno-restic: install the engine";
 const VIEWS = [
   ["plans", mountPlans],
   ["destinations", mountDestinations],
+  ["maintenance", mountMaintenance],
 ];
 
 const byId = (id) => document.getElementById(id);
@@ -166,15 +169,6 @@ function openEngineDialog(ctx) {
   }
 }
 
-/** The plans: «New plan» opens the wizard; the page is drawn again once it wrote something. */
-function mountPlans(el, ctx) {
-  const onNew = async () => {
-    if ((await openWizard(ctx, null, null)) !== "closed") await ctx.refresh();
-  };
-  const create = h("button", { type: "button", class: "primary", onclick: onNew }, t("plans.new"));
-  el.replaceChildren(h("h2", {}, t("plans.title")), h("div", { class: "buttons start" }, create));
-}
-
 /** Draws the banner and the views; a view that throws shows its error above the page, as a failed call does. */
 function render(ctx) {
   try {
@@ -209,7 +203,18 @@ async function start() {
     return;
   }
 
-  const ctx = { api, dsm, t, status, engine, stateDir: "", engineCurrent: false, askPassword, refresh };
+  const ctx = {
+    api,
+    dsm,
+    t,
+    status,
+    engine,
+    stateDir: "",
+    engineCurrent: false,
+    askPassword,
+    refresh,
+    reloadPlans: () => {},
+  };
   const take = (next) => {
     ctx.status = next;
     ctx.stateDir = next.state_dir;

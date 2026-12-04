@@ -1,4 +1,5 @@
-// What the page and its views share: the element builder, and the text shown for a failed call.
+// What the page and its views share: the element builder, a file handed to the browser, and the text shown for a
+// failed call.
 
 import { ApiError } from "./api.js";
 import { DsmError } from "./dsm.js";
@@ -18,6 +19,9 @@ const KEYED = new Set([
   "type_changed",
 ]);
 
+// How long the address of a file handed to the browser lives: long enough for the browser to take the file.
+const FILE_URL_MS = 1000;
+
 /** An element with attributes (`on…` are listeners; true is an empty attribute) and children (text is text). */
 export function h(tag, attrs = {}, ...children) {
   const el = document.createElement(tag);
@@ -28,6 +32,20 @@ export function h(tag, attrs = {}, ...children) {
   }
   el.append(...children.flat().filter((child) => child != null && child !== false));
   return el;
+}
+
+/**
+ * `text` given to the browser to save as `filename`, from a link put in `container` (the modal dialog open, if any: a
+ * link outside it is inert). The address goes once the browser has the file: a recovery kit holds the repository's
+ * password.
+ */
+export function saveFile(container, filename, text) {
+  const url = URL.createObjectURL(new Blob([text], { type: "text/plain;charset=utf-8" }));
+  const link = h("a", { href: url, download: filename, hidden: true });
+  container.append(link);
+  link.click();
+  link.remove();
+  setTimeout(() => URL.revokeObjectURL(url), FILE_URL_MS);
 }
 
 /**

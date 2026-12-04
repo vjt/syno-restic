@@ -18,13 +18,31 @@ need "$spk" "$outer" INFO package.tgz conf/privilege conf/resource scripts/start
   scripts/postinst PACKAGE_ICON.PNG PACKAGE_ICON_256.PNG \
   WIZARD_UIFILES/uninstall_uifile WIZARD_UIFILES/uninstall_uifile_ita
 # What DSM shows before it uninstalls, in English and in Italian: Synology's wizard file, a JSON array of steps, each
-# with a title and items that each carry a text.
+# with a title and items that each carry a text. jq -e exits 1 (false), 4 (no input) or 5 (not JSON, or a value of
+# the wrong type) for a file that is not one; any other status is jq's own failure, and its message shows.
 uifile='type == "array" and length > 0 and all(.[]; (.step_title | type == "string")
   and (.items | type == "array" and length > 0) and all(.items[]; .desc | type == "string"))'
-for f in uninstall_uifile uninstall_uifile_ita; do
-  tar -xOf "$spk" "WIZARD_UIFILES/$f" 2>/dev/null | jq -e "$uifile" >/dev/null 2>&1 ||
-    { echo "WIZARD_UIFILES/$f is not a wizard file: a JSON array of steps with step_title and items" >&2; bad=1; }
-done
+if ! command -v jq >/dev/null 2>&1; then
+  echo "jq not found: it is needed to check WIZARD_UIFILES" >&2
+  bad=1
+else
+  for f in uninstall_uifile uninstall_uifile_ita; do
+    printf '%s\n' "$outer" | grep -qxF "WIZARD_UIFILES/$f" || continue # reported missing above
+    rc=0
+    tar -xOf "$spk" "WIZARD_UIFILES/$f" | jq -e "$uifile" >/dev/null || rc=$?
+    case $rc in
+      0) ;;
+      1 | 4 | 5)
+        echo "WIZARD_UIFILES/$f is not a wizard file: a JSON array of steps with step_title and items" >&2
+        bad=1
+        ;;
+      *)
+        echo "jq failed on WIZARD_UIFILES/$f (exit $rc)" >&2
+        bad=1
+        ;;
+    esac
+  done
+fi
 inner=$(tar -xOf "$spk" package.tgz | tar -tzf - | sed 's|^\./||')
 need package.tgz "$inner" bin/syno-restic bin/restic bin/rclone ui/index.html ui/app.js ui/app.css ui/lib/ ui/views/ \
   ui/api.cgi ui/config ui/engine.json ui/images/icon-64.png

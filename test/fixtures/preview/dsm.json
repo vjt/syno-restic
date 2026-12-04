@@ -2,6 +2,33 @@
   "login": {"SynoToken": "TOKEN", "result": "success", "success": true},
   "SYNO.Core.User.PasswordConfirm auth": {"success": true, "data": {"SynoConfirmPWToken": "CONFIRM"}},
   "SYNO.Core.TaskScheduler.Root create": {"success": true, "data": {"id": 12}},
+  "SYNO.Core.TaskScheduler.Root set": {"success": true},
   "SYNO.Core.TaskScheduler run": {"success": true},
-  "SYNO.Core.TaskScheduler delete": {"success": true}
+  "SYNO.Core.TaskScheduler delete": {"success": true},
+  "SYNO.Core.TaskScheduler list": {"success": true, "data": {"total": 2, "tasks": [
+    {"id": 1, "name": "Auto S.M.A.R.T. Test", "owner": "root", "real_owner": "root", "type": "custom", "enable": true,
+     "action": "Quick S.M.A.R.T. test", "next_trigger_time": "2026-12-07 00:00", "can_run": true, "can_edit": true,
+     "can_delete": true},
+    {"id": 6, "name": "syno-restic: Documents", "owner": "root", "real_owner": "root", "type": "script", "enable": true,
+     "action": "Run: /volume1/@syno-restic/bin/syno-restic run backup docs --sha256 aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+     "next_trigger_time": "2026-12-04 22:30", "can_run": true, "can_edit": true, "can_delete": true}
+  ]}},
+  "SYNO.Core.TaskScheduler get": {"success": true, "data": {
+    "id": 6, "name": "syno-restic: Documents", "owner": "root", "type": "script", "enable": true,
+    "action": "Run: /volume1/@syno-restic/bin/syno-restic run backup docs --sha256 aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "schedule": {"date": "2026/12/1", "date_type": 0, "hour": 22, "last_work_hour": 22, "minute": 30, "monthly_week": [],
+                 "repeat_date": 1001, "repeat_hour": 0, "repeat_hour_store_config": null, "repeat_min": 0,
+                 "repeat_min_store_config": null, "version": 4, "week_day": "1,2,3,4,5"},
+    "extra": {"notify_enable": true, "notify_if_error": true, "notify_mail": "admin@example.com",
+              "script": "/volume1/@syno-restic/bin/syno-restic run backup docs --sha256 aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"}
+  }},
+  "SYNO.FileStation.List list_share": {"success": true, "data": {"offset": 0, "total": 3, "shares": [
+    {"name": "docs", "path": "/docs", "isdir": true, "additional": {"real_path": "/volume1/docs"}},
+    {"name": "homes", "path": "/homes", "isdir": true, "additional": {"real_path": "/volume1/homes"}},
+    {"name": "photo", "path": "/photo", "isdir": true, "additional": {"real_path": "/volume1/photo"}}
+  ]}},
+  "SYNO.FileStation.List list": {"success": true, "data": {"offset": 0, "total": 2, "files": [
+    {"name": "2025", "path": "/docs/2025", "isdir": true, "additional": {"real_path": "/volume1/docs/2025"}},
+    {"name": "2026", "path": "/docs/2026", "isdir": true, "additional": {"real_path": "/volume1/docs/2026"}}
+  ]}}
 }

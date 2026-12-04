@@ -190,6 +190,41 @@ test("validateDraft: the API's limits on name, id, path and password", () => {
   for (const change of good) assert.deepEqual(validateDraft({ ...complete(), ...change }, isNew), []);
 });
 
+test("validateDraft: the name's limits count what is sent, the spaces at its ends too", () => {
+  assert.deepEqual(validateDraft({ ...complete(), name: `  ${"n".repeat(62)}` }, isNew), []);
+  assert.deepEqual(validateDraft({ ...complete(), name: ` ${"n".repeat(64)}` }, isNew), ["err.name"]);
+  assert.deepEqual(validateDraft({ ...complete(), name: " two\tparts " }, isNew), ["err.name"]);
+});
+
+test("validateDraft: the upload limit is a whole number of KiB/s, 0 for none", () => {
+  for (const uploadLimitKiB of [0, 1, 2048]) {
+    assert.deepEqual(validateDraft({ ...complete(), uploadLimitKiB }, isNew), [], `${uploadLimitKiB}`);
+  }
+  for (const uploadLimitKiB of [-1, 1.5, NaN, "5"]) {
+    assert.deepEqual(validateDraft({ ...complete(), uploadLimitKiB }, isNew), ["err.upload"], `${uploadLimitKiB}`);
+  }
+});
+
+test("validateDraft: a schedule of days and a time, or a custom one kept as it is", () => {
+  const at = (schedule) => validateDraft({ ...complete(), schedule }, isNew);
+  assert.deepEqual(at({ kind: "weekly", days: [1, 3], hour: 22, minute: 5 }), []);
+  assert.deepEqual(at({ kind: "custom", raw: { date_type: 1 } }), []);
+  assert.deepEqual(at({ kind: "weekly", days: [], hour: 3, minute: 0 }), ["err.schedule"]);
+  assert.deepEqual(at({ kind: "weekly", days: [1], hour: NaN, minute: 0 }), ["err.schedule"]);
+  assert.deepEqual(at({ kind: "weekly", days: [1], hour: 3, minute: 60 }), ["err.schedule"]);
+});
+
+test("validateDraft: the keys in their order, the upload limit after retention, the schedule before the address", () => {
+  const draft = {
+    ...complete(),
+    retention: { keepAll: false, daily: 0, weekly: 0, monthly: 0, yearly: 0 },
+    uploadLimitKiB: -1,
+    schedule: { kind: "weekly", days: [], hour: 3, minute: 0 },
+    notify: { enable: true, mail: "x", onlyOnError: true },
+  };
+  assert.deepEqual(validateDraft(draft, isNew), ["err.retention", "err.upload", "err.schedule", "err.email"]);
+});
+
 test("validateDraft: package data alone is a source", () => {
   const base = { ...complete(), sources: [] };
   assert.deepEqual(validateDraft({ ...base, packages: { mode: "all", chosen: [] } }, isNew), []);
@@ -280,7 +315,7 @@ test("toSaveParams: a new plan as plans.save takes it", () => {
     create: true,
     plan: {
       id: "documents",
-      name: "Documents",
+      name: "  Documents ",
       sources: ["/volume1/docs", "/volume1/@appconf/app", "/volume1/@apphome/app"],
       excludes: ["*.tmp", "@eaDir"],
       retention: { daily: 7, weekly: 4, monthly: -1, yearly: 0, keep_all: false },
@@ -296,9 +331,16 @@ test("toSaveParams: a new plan as plans.save takes it", () => {
   });
 });
 
-test("toSaveParams: each exclude pattern byte for byte, only empty lines dropped", () => {
-  const draft = { ...complete(), excludes: "*.tmp\r\n\n lead\ntrail \n  \n" };
-  assert.deepEqual(toSaveParams(draft, packages, true).plan.excludes, ["*.tmp", " lead", "trail ", "  "]);
+test("toSaveParams: each exclude pattern byte for byte, empty and blank lines dropped", () => {
+  const draft = { ...complete(), excludes: "*.tmp\r\n\n lead\ntrail \n  \n\t\n*.bak\t\n" };
+  assert.deepEqual(toSaveParams(draft, packages, true).plan.excludes, ["*.tmp", " lead", "trail ", "*.bak\t"]);
+});
+
+test("toSaveParams sends the name as typed: a name with spaces at its ends comes back as it was", () => {
+  const draft = { ...complete(), name: "  Photos " };
+  assert.equal(toSaveParams(draft, packages, true).plan.name, "  Photos ");
+  const stored = { ...entry, plan: { ...entry.plan, name: " Documents  " } };
+  assert.equal(toSaveParams(draftFromPlan(stored, packages, null), packages, false).plan.name, " Documents  ");
 });
 
 test("toSaveParams: keep all sends the counts as zero", () => {

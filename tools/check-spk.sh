@@ -1,7 +1,7 @@
 #!/bin/sh
 # Checks a built .spk: layout, INFO, that the three binaries match INFO's arch, that ui/engine.json names INFO's
-# version and arch and the binaries' digests, and that the lifecycle scripts make the package's var dir 0700.
-# Exits non-zero naming each problem.
+# version and arch and the binaries' digests, that the uninstall notes are wizard files, and that the lifecycle
+# scripts make the package's var dir 0700. Exits non-zero naming each problem.
 set -eu
 spk=${1:?usage: tools/check-spk.sh <file.spk>}
 [ -f "$spk" ] || { echo "no such file: $spk" >&2; exit 1; }
@@ -15,7 +15,16 @@ need() { # need <where> <listing> <path>...
 }
 outer=$(tar -tf "$spk" | sed 's|^\./||')
 need "$spk" "$outer" INFO package.tgz conf/privilege conf/resource scripts/start-stop-status \
-  scripts/postinst PACKAGE_ICON.PNG PACKAGE_ICON_256.PNG
+  scripts/postinst PACKAGE_ICON.PNG PACKAGE_ICON_256.PNG \
+  WIZARD_UIFILES/uninstall_uifile WIZARD_UIFILES/uninstall_uifile_ita
+# What DSM shows before it uninstalls, in English and in Italian: Synology's wizard file, a JSON array of steps, each
+# with a title and items that each carry a text.
+uifile='type == "array" and length > 0 and all(.[]; (.step_title | type == "string")
+  and (.items | type == "array" and length > 0) and all(.items[]; .desc | type == "string"))'
+for f in uninstall_uifile uninstall_uifile_ita; do
+  tar -xOf "$spk" "WIZARD_UIFILES/$f" 2>/dev/null | jq -e "$uifile" >/dev/null 2>&1 ||
+    { echo "WIZARD_UIFILES/$f is not a wizard file: a JSON array of steps with step_title and items" >&2; bad=1; }
+done
 inner=$(tar -xOf "$spk" package.tgz | tar -tzf - | sed 's|^\./||')
 need package.tgz "$inner" bin/syno-restic bin/restic bin/rclone ui/index.html ui/app.js ui/app.css ui/lib/ ui/views/ \
   ui/api.cgi ui/config ui/engine.json ui/images/icon-64.png

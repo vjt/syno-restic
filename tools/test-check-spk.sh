@@ -40,7 +40,8 @@ for dir in /usr/local/sbin /usr/local/bin /usr/sbin /usr/bin /sbin /bin; do
   [ -d "$dir" ] || continue
   for prog in "$dir"/*; do
     name=${prog##*/}
-    [ "$name" = jq ] || [ -e "$work/nojq/$name" ] || ln -s "$prog" "$work/nojq/$name"
+    # -L, not -e: a link to a dangling link (the runner has some) is there all the same; the first directory wins.
+    [ "$name" = jq ] || [ -L "$work/nojq/$name" ] || ln -s "$prog" "$work/nojq/$name"
   done
 done
 if (PATH=$work/nojq && command -v jq >/dev/null 2>&1); then

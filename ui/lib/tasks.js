@@ -62,3 +62,6 @@ function taskState(entry, task) {
   const approved = stored?.planId === entry.plan.id && stored.sha256 !== null && stored.sha256 === entry.sha256;
   return approved ? "approved" : "pending";
 }
+
+// Not here yet (the tests come first): the lookup of a plan's tasks, now in ui/lib/wizard.js.
+export async function findTask() {}

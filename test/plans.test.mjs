@@ -4,6 +4,7 @@ import { readFileSync } from "node:fs";
 import {
   approvePlan,
   deletePlan,
+  deleteQuestion,
   loadPlans,
   planRow,
   prepareUninstall,
@@ -33,19 +34,8 @@ const engine = read("preview/engine.json");
 const plans = api["plans.list"].data.plans;
 const [docs, photo] = plans;
 const listReply = previewDsm["SYNO.Core.TaskScheduler list"];
-const get6 = previewDsm["SYNO.Core.TaskScheduler get"];
-const listed7 = listReply.data.tasks.find((task) => task.id === 7);
-// Task 7 as get returns it: the preview answers every get with task 6, a test reads each task as itself.
-const get7 = {
-  success: true,
-  data: {
-    ...get6.data,
-    id: 7,
-    name: listed7.name,
-    action: listed7.action,
-    extra: { ...get6.data.extra, script: listed7.action.replace(/^Run: /, "") },
-  },
-};
+const get6 = previewDsm["SYNO.Core.TaskScheduler get 6"];
+const get7 = previewDsm["SYNO.Core.TaskScheduler get 7"];
 
 // A dsm answering, after login, `replies` (DSM's raw replies) in order; `calls` without the login.
 async function dsmAnswering(...replies) {
@@ -56,9 +46,10 @@ async function dsmAnswering(...replies) {
   return { dsm, calls };
 }
 
-// Task Scheduler's root script tasks as dsm.planTasks() lists them, and task 7 as dsm.getTask() reads it.
+// Task Scheduler's root script tasks as dsm.planTasks() lists them, and tasks 6 and 7 as dsm.getTask() reads them.
 const listed = await (await dsmAnswering(listReply)).dsm.planTasks();
 const [task6, task7] = listed;
+const detail6 = await (await dsmAnswering(get6)).dsm.getTask(6);
 const detail7 = await (await dsmAnswering(get7)).dsm.getTask(7);
 const task = (id, name, script) => ({ id, name, enable: true, nextRun: "2026-12-05 03:00", script });
 
@@ -207,11 +198,13 @@ test("two tasks for one plan: the row names the other one, and Delete takes both
 });
 
 test("approvePlan reads the task's own schedule and notification, then asks the password, then sets the digest", async () => {
-  // A schedule set in Task Scheduler (every two hours) and a task disabled there: both stay as they are.
+  // A schedule set in Task Scheduler (every two hours), a mail on failure and a task disabled there: all stay so.
   const custom = { ...detail7.schedule, repeat_hour: 2, repeat_hour_store_config: [1, 2, 3] };
-  const { ctx, trace } = fakeCtx({ replies: { getTask: { ...detail7, enable: false, schedule: custom } } });
+  const notify = { enable: true, mail: "admin@example.com", onlyOnError: true };
+  const { ctx, trace } = fakeCtx({ replies: { getTask: { ...detail7, enable: false, schedule: custom, notify } } });
   assert.equal(await approvePlan(ctx, photo, task7, now), "approved");
   assert.deepEqual(trace, [
+    ["planTasks"],
     ["getTask", 7],
     ["askPassword"],
     ["confirmPassword", "pw"],
@@ -223,7 +216,7 @@ test("approvePlan reads the task's own schedule and notification, then asks the 
         enable: false,
         schedule: custom,
         script: `${ENGINE} run backup photo --sha256 ${C}`,
-        notify: { enable: true, mail: "admin@example.com", onlyOnError: true },
+        notify,
       },
       "CONFIRM",
     ],
@@ -233,7 +226,86 @@ test("approvePlan reads the task's own schedule and notification, then asks the 
 test("approvePlan: the password cancelled, the task stays as it was", async () => {
   const { ctx, trace } = fakeCtx({ password: null });
   assert.equal(await approvePlan(ctx, photo, task7, now), "cancelled");
-  assert.deepEqual(names(trace), ["getTask", "askPassword"]);
+  assert.deepEqual(names(trace), ["planTasks", "getTask", "askPassword"]);
+});
+
+test("approvePlan: Task Scheduler no longer lists the row's task for the plan (ids are reused): nothing else is called", async () => {
+  const lists = [
+    [task6], // task 7 deleted
+    [task6, task(7, "tidy", "/volume1/docs/tidy.sh")], // its id given to another task
+    [task(5, "photo again", `${ENGINE} run backup photo`), task6, task7], // another task for photo, with a lower id
+  ];
+  for (const planTasks of lists) {
+    const { ctx, trace } = fakeCtx({ replies: { planTasks } });
+    assert.equal(await approvePlan(ctx, photo, task7, now), "changed");
+    assert.deepEqual(trace, [["planTasks"]]);
+  }
+});
+
+test("approvePlan: get reads another plan's task, or another task: nothing is set", async () => {
+  const replies = [
+    detail6, // the preview's old get, which answered task 6 for every id
+    { ...detail7, script: detail6.script }, // task 7 now runs docs
+    { ...detail7, id: 8 },
+  ];
+  for (const getTask of replies) {
+    const { ctx, trace } = fakeCtx({ replies: { getTask } });
+    assert.equal(await approvePlan(ctx, photo, task7, now), "changed");
+    assert.deepEqual(names(trace), ["planTasks", "getTask"]);
+  }
+});
+
+test("approvePlan: a task stored on two lines that lists as the plan's command is the plan's, and is set", async () => {
+  const stored = `${ENGINE} run backup photo\n--sha256 ${"e".repeat(64)}`;
+  const { ctx, trace } = fakeCtx({ replies: { getTask: { ...detail7, script: stored } } });
+  assert.equal(await approvePlan(ctx, photo, task7, now), "approved");
+  assert.equal(trace.at(-1)[2].script, `${ENGINE} run backup photo --sha256 ${C}`);
+});
+
+test("an approval refused because the task changed says so, in both languages", () => {
+  setLang("en");
+  assert.equal(
+    t("plans.approve_changed", { name: "Photos" }),
+    "Photos is not approved: its task in Task Scheduler is not the one the list showed. The list is read again: " +
+      "check it, then approve.",
+  );
+  setLang("it");
+  assert.equal(
+    t("plans.approve_changed", { name: "Photos" }),
+    "Photos non è approvato: la sua attività in Utilità di pianificazione non è quella che mostrava l'elenco. " +
+      "L'elenco è stato riletto: controllalo, poi approva.",
+  );
+  setLang("en");
+});
+
+test("Delete asks about the plan's tasks only when it has some, naming them, in both languages", () => {
+  const copy = task(9, "docs by hand", `${ENGINE} run backup docs`);
+  const rows = [
+    { entry: plans[2], match: { task: null, duplicates: [], state: "unscheduled" } },
+    { entry: docs, match: { task: task6, duplicates: [], state: "approved" } },
+    { entry: docs, match: { task: task6, duplicates: [copy], state: "approved" } },
+  ];
+  setLang("en");
+  assert.deepEqual(
+    rows.map((row) => deleteQuestion(row, t)),
+    [
+      "Delete the plan Home folders? The backups already taken stay in the destination.",
+      "Delete the plan Documents? It also deletes from Task Scheduler: «syno-restic: Documents». The backups already " +
+        "taken stay in the destination.",
+      "Delete the plan Documents? It also deletes from Task Scheduler: «syno-restic: Documents», «docs by hand». The " +
+        "backups already taken stay in the destination.",
+    ],
+  );
+  setLang("it");
+  assert.deepEqual(
+    rows.slice(0, 2).map((row) => deleteQuestion(row, t)),
+    [
+      "Eliminare il piano Home folders? I backup già fatti restano nella destinazione.",
+      "Eliminare il piano Documents? Elimina anche da Utilità di pianificazione: «syno-restic: Documents». I backup " +
+        "già fatti restano nella destinazione.",
+    ],
+  );
+  setLang("en");
 });
 
 test("deletePlan: cancelled at the confirmation, nothing is called", async () => {

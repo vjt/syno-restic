@@ -60,6 +60,9 @@ export function planRow({ entry, match }, engineCurrent) {
   };
 }
 
+// Not written yet (the tests come first).
+export function deleteQuestion() {}
+
 /** The ids of a plan's task and of the others that run it, as matchPlans gives them. */
 export function taskIds({ task, duplicates }) {
   return task ? [task.id, ...duplicates.map((other) => other.id)] : [];

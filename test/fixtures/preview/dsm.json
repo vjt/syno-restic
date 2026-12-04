@@ -16,7 +16,7 @@
      "action": "Run: /volume1/@syno-restic/bin/syno-restic run backup photo --sha256 eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
      "next_trigger_time": "2026-12-05 01:00", "can_run": true, "can_edit": true, "can_delete": true}
   ]}},
-  "SYNO.Core.TaskScheduler get": {"success": true, "data": {
+  "SYNO.Core.TaskScheduler get 6": {"success": true, "data": {
     "id": 6, "name": "syno-restic: Documents", "owner": "root", "type": "script", "enable": true,
     "action": "Run: /volume1/@syno-restic/bin/syno-restic run backup docs --sha256 aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
     "schedule": {"date": "2026/12/1", "date_type": 0, "hour": 22, "last_work_hour": 22, "minute": 30, "monthly_week": [],
@@ -24,6 +24,15 @@
                  "repeat_min_store_config": null, "version": 4, "week_day": "1,2,3,4,5"},
     "extra": {"notify_enable": true, "notify_if_error": true, "notify_mail": "admin@example.com",
               "script": "/volume1/@syno-restic/bin/syno-restic run backup docs --sha256 aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"}
+  }},
+  "SYNO.Core.TaskScheduler get 7": {"success": true, "data": {
+    "id": 7, "name": "syno-restic:   Photos ", "owner": "root", "type": "script", "enable": true,
+    "action": "Run: /volume1/@syno-restic/bin/syno-restic run backup photo --sha256 eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
+    "schedule": {"date": "2026/12/1", "date_type": 0, "hour": 1, "last_work_hour": 1, "minute": 0, "monthly_week": [],
+                 "repeat_date": 1001, "repeat_hour": 0, "repeat_hour_store_config": null, "repeat_min": 0,
+                 "repeat_min_store_config": null, "version": 4, "week_day": "0,1,2,3,4,5,6"},
+    "extra": {"notify_enable": false, "notify_if_error": false, "notify_mail": "",
+              "script": "/volume1/@syno-restic/bin/syno-restic run backup photo --sha256 eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee"}
   }},
   "SYNO.FileStation.List list_share": {"success": true, "data": {"offset": 0, "total": 3, "shares": [
     {"name": "docs", "path": "/docs", "isdir": true, "additional": {"real_path": "/volume1/docs"}},

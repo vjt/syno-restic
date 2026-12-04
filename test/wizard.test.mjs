@@ -4,7 +4,6 @@ import { readFileSync } from "node:fs";
 import {
   adoptTask,
   editRepository,
-  findTask,
   integer,
   keyStep,
   kitParams,
@@ -20,6 +19,7 @@ import {
 } from "../ui/lib/wizard.js";
 import { draftFromPlan, emptyDraft, toSaveParams, validateDraft } from "../ui/lib/plan.js";
 import { toTask } from "../ui/lib/schedule.js";
+import { findTask } from "../ui/lib/tasks.js";
 import { ApiError } from "../ui/lib/api.js";
 import { createDsm, DsmError } from "../ui/lib/dsm.js";
 import { STRINGS, setLang, t } from "../ui/lib/i18n.js";
@@ -43,7 +43,7 @@ async function dsmAnswering(...replies) {
 // Task Scheduler's root script tasks as dsm.planTasks() lists them: task 6 runs the plan docs.
 const listed = await (await dsmAnswering(read("dsm/tasks-list.json"))).planTasks();
 // Task 6 as the preview's dsm.getTask gives it: Monday to Friday at 22:30, mail on.
-const detail6 = await (await dsmAnswering(read("preview/dsm.json")["SYNO.Core.TaskScheduler get"])).getTask(6);
+const detail6 = await (await dsmAnswering(read("preview/dsm.json")["SYNO.Core.TaskScheduler get 6"])).getTask(6);
 const weekdays = { kind: "weekly", days: [1, 2, 3, 4, 5], hour: 22, minute: 30 };
 
 const STATE_DIR = "/volume1/@syno-restic";

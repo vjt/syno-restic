@@ -128,6 +128,7 @@ export const STRINGS = {
     "err.upload": "The upload limit: a whole number of KiB/s, 0 for none.",
     "err.schedule": "Choose at least one day and a time.",
     "err.email": "An email address for the run details.",
+    "err.adopt": "Save waits until Task Scheduler has been read for this plan's task.",
     "wizard.edit": "Edit {name}",
     "wizard.step": "Step {n} of {total}: {title}",
     "wizard.step.1": "Name and destination",
@@ -206,6 +207,7 @@ export const STRINGS = {
     "wizard.notify.only_errors": "Only when it fails",
     "wizard.task_reading": "Looking for this plan's task in Task Scheduler…",
     "wizard.adopt": "Task Scheduler already has this plan's task, «{name}»: Save updates it.",
+    "wizard.adopt_retry": "Read Task Scheduler again",
     "wizard.duplicates": "These tasks run this plan too: {names}. Delete them in Task Scheduler.",
     "wizard.saving": "Saving…",
     "wizard.unapproved":
@@ -342,6 +344,7 @@ export const STRINGS = {
     "err.upload": "Il limite di upload: un numero intero di KiB/s, 0 per nessun limite.",
     "err.schedule": "Scegli almeno un giorno e un'ora.",
     "err.email": "Un indirizzo email per i dettagli dell'esecuzione.",
+    "err.adopt": "Salva attende che Utilità di pianificazione sia letta per l'attività di questo piano.",
     "wizard.edit": "Modifica {name}",
     "wizard.step": "Passo {n} di {total}: {title}",
     "wizard.step.1": "Nome e destinazione",
@@ -422,6 +425,7 @@ export const STRINGS = {
     "wizard.notify.only_errors": "Solo quando non riesce",
     "wizard.task_reading": "Ricerca dell'attività di questo piano in Utilità di pianificazione…",
     "wizard.adopt": "Utilità di pianificazione ha già l'attività di questo piano, «{name}»: Salva la aggiorna.",
+    "wizard.adopt_retry": "Leggi di nuovo Utilità di pianificazione",
     "wizard.duplicates":
       "Anche queste attività eseguono questo piano: {names}. Eliminale in Utilità di pianificazione.",
     "wizard.saving": "Salvataggio…",

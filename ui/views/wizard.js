@@ -1,33 +1,27 @@
-// The plan wizard: a new plan, or a saved one, in five steps (name and destination, repository, what to back up,
-// rules, schedule), then plans.save and the approval of the plan's task [pin]. Next waits until validateDraft
-// reports nothing of the step on screen; Save waits until it reports nothing at all. The pure parts are exported for
-// the tests: the steps of the keys, the repository step's moves, and the save itself.
+// The plan wizard's page: a new plan, or a saved one, in five steps (name and destination, repository, what to back
+// up, rules, schedule), then the save and the approval of the plan's task [pin]. Next waits until saveKeys reports
+// nothing of the step on screen; Save waits until it reports nothing at all. The logic is ui/lib/wizard.js's.
 
-import { ApiError } from "../lib/api.js";
-import { approve } from "../lib/approve.js";
 import { errorText, h } from "../lib/dom.js";
-import { draftFromPlan, emptyDraft, newPassword, slug, toSaveParams, validateDraft } from "../lib/plan.js";
-import { describe, fromTask } from "../lib/schedule.js";
-import { matchPlans } from "../lib/tasks.js";
+import { draftFromPlan, emptyDraft, slug } from "../lib/plan.js";
+import { describe } from "../lib/schedule.js";
+import {
+  STEPS,
+  adoptTask,
+  editRepository,
+  integer,
+  keyStep,
+  kitParams,
+  parseTime,
+  probed,
+  refusalStep,
+  refusalText,
+  repositoryView,
+  saveKeys,
+  savePlan,
+  stepKeys,
+} from "../lib/wizard.js";
 
-const LAST = 5;
-// validateDraft's keys by step; err.engine holds back only Save.
-const STEP_KEYS = [
-  ["err.name", "err.id", "err.destination", "err.path"],
-  ["err.repo", "err.password", "err.kit"],
-  ["err.sources"],
-  ["err.retention", "err.upload"],
-  ["err.schedule", "err.email", "err.engine"],
-];
-// The fields a 400 of plans.save names (internal/config's FieldError, and plans.go's own), by step.
-const STEP_FIELDS = [
-  ["name", "id", "destination", "path"],
-  ["password"],
-  ["sources"],
-  ["excludes", "retention", "upload_limit_kib", "prune_max_repack", "check_subset"],
-  [],
-];
-const REPOSITORY = ["destination", "path", "password"];
 const COUNTS = ["daily", "weekly", "monthly", "yearly"];
 const PACKAGE_MODES = ["none", "all", "some"];
 // Monday first; DSM counts the days from Sunday, 0.
@@ -35,107 +29,8 @@ const WEEK = [1, 2, 3, 4, 5, 6, 0];
 // How long the address of a downloaded kit lives: long enough for the browser to take the file.
 const KIT_URL_MS = 1000;
 
-const stepIn = (lists, key) => lists.findIndex((keys) => keys.includes(key)) + 1;
-const sameRepository = (a, b) => REPOSITORY.every((k) => a[k] === b[k]);
 const pad = (n) => String(n).padStart(2, "0");
 const randomBytes = (n) => crypto.getRandomValues(new Uint8Array(n));
-/** A whole number typed in a field; NaN for anything else, which validateDraft refuses. */
-const integer = (text) => (/^\s*-?[0-9]+\s*$/.test(text) ? Number(text) : NaN);
-
-/** `{hour, minute}` of a time field's "HH:MM"; NaN for both when it holds none. */
-function parseTime(text) {
-  const m = /^([0-9]{2}):([0-9]{2})/.exec(text);
-  return m ? { hour: Number(m[1]), minute: Number(m[2]) } : { hour: NaN, minute: NaN };
-}
-
-/** The step a key of validateDraft belongs to (an unknown key, the last). */
-export function keyStep(key) {
-  return stepIn(STEP_KEYS, key) || LAST;
-}
-
-/** The keys that hold back `step`: its own; on the last step, where Save is, all of them. */
-export function stepKeys(keys, step) {
-  return step === LAST ? keys : keys.filter((key) => stepIn(STEP_KEYS, key) === step);
-}
-
-/** The step a refused plans.save goes back to: the one of the field its 400 names, 1 for an existing id; else 0. */
-export function refusalStep(err) {
-  if (!(err instanceof ApiError)) return 0;
-  if (err.code === 409 && err.key === "exists") return 1;
-  return err.code === 400 ? stepIn(STEP_FIELDS, err.key) : 0;
-}
-
-/** What a refused plans.save says: the field by its label, with the API's reason; else errorText's. */
-export function refusalText(err, t) {
-  if (err instanceof ApiError && err.code === 409 && err.key === "exists") return t("wizard.exists");
-  if (!(err instanceof ApiError) || err.code !== 400 || !stepIn(STEP_FIELDS, err.key)) return errorText(err);
-  const text = t("wizard.err.field", { field: t(`wizard.field.${err.key}`) });
-  return err.detail ? `${text} (${err.detail})` : text;
-}
-
-/**
- * The draft with its destination, folder or repository password changed: the recovery kit must be downloaded
- * again, another place checked again, and so must a new password once the old one had opened the repository (a
- * place with none, or locked, stays so). Values set as they were change nothing; on an edit, the repository as
- * stored (`original`) is the stored state again.
- */
-export function setRepository(draft, changes, original = null) {
-  const next = { ...draft, ...changes };
-  if (sameRepository(next, draft)) return draft;
-  if (original && sameRepository(next, original)) return { ...next, repoState: original.repoState, kit: original.kit };
-  const moved = next.destination !== draft.destination || next.path !== draft.path;
-  const recheck = moved || draft.repoState === "ok";
-  return { ...next, kit: false, repoState: recheck ? "unknown" : draft.repoState };
-}
-
-/** The draft once repo.probe said `state`: a place with no repository gets a new password, unless one was typed. */
-export function probed(draft, state, bytes) {
-  const password = state === "absent" && draft.password === "" ? newPassword(bytes) : draft.password;
-  return { ...draft, repoState: state, password };
-}
-
-/** The root task whose command runs plan `id` (the lowest id), and the others that do: matchPlans over planTasks. */
-export async function findTask(dsm, id) {
-  const { task, duplicates } = matchPlans([{ plan: { id } }], await dsm.planTasks()).get(id);
-  return { task, duplicates };
-}
-
-/**
- * Saves the draft, then approves its task [pin]. Nothing is called while validateDraft reports a key: a moved
- * repository with no password, say, stops here, not at the API. The task is `task`, else the one whose command names
- * the plan, adopted so that a save never adds a second. `written`: an earlier save of this draft went through, so
- * this one replaces the plan instead of creating it. The outcome: "invalid" (`keys`) or "refused" (`error`), nothing
- * written; "saved", "pending" (the password cancelled) or "unapproved" (`error`), the plan written and, unless
- * saved, its task as it was.
- */
-export async function savePlan(ctx, draft, { isNew, original = null, packages, task = null, written = false, now }) {
-  const keys = validateDraft(draft, { isNew, engineCurrent: ctx.engineCurrent, original });
-  if (keys.length > 0) return { outcome: "invalid", keys };
-  let runs = task;
-  let sha256;
-  try {
-    runs ??= (await findTask(ctx.dsm, draft.id)).task;
-    const params = { ...toSaveParams(draft, packages, isNew), create: isNew && !written };
-    ({ sha256 } = await ctx.api.call("plans.save", params));
-  } catch (error) {
-    return { outcome: "refused", error };
-  }
-  try {
-    const approved = await approve({
-      dsm: ctx.dsm,
-      stateDir: ctx.stateDir,
-      plan: { id: draft.id, name: draft.name, sha256 },
-      task: runs,
-      schedule: draft.schedule,
-      notify: draft.notify,
-      askPassword: ctx.askPassword,
-      now: now ?? new Date(),
-    });
-    return { outcome: approved === "approved" ? "saved" : "pending" };
-  } catch (error) {
-    return { outcome: "unapproved", error };
-  }
-}
 
 /** A line of text; `kind` is "error" or "warn". */
 const note = (text, kind = "") => h("p", { class: kind ? `message ${kind}` : "message" }, text);
@@ -183,7 +78,7 @@ export function openWizard(ctx, entry, task) {
     let idTouched = !isNew; // the plan ID no longer follows the name
     let changing = false; // an edit's «Change repository» was pressed
     let written = false; // a save went through: the next one replaces the plan
-    let adopted = null; // {id, task, duplicates}: the task found for the plan's id on reaching the last step
+    let adopted = null; // adoptTask's lookup for the plan's id, made on reaching the last step
     let kitFile = "";
 
     const heading = h("p", { class: "step" });
@@ -240,12 +135,17 @@ export function openWizard(ctx, entry, task) {
     }
 
     function go(to) {
-      step = Math.min(Math.max(to, 1), LAST);
-      heading.textContent = t("wizard.step", { n: step, total: LAST, title: t(`wizard.step.${step}`) });
+      step = Math.min(Math.max(to, 1), STEPS);
+      heading.textContent = t("wizard.step", { n: step, total: STEPS, title: t(`wizard.step.${step}`) });
       say("");
       render();
       if (step === 3 && shares === null && !sharesReading) loadShares();
-      if (step === LAST && !task && adopted?.id !== draft.id) adopt();
+      if (step === STEPS && !adoptedNow()) adopt();
+    }
+
+    /** The plan has its own task, or the lookup of its current id went through: Save may write the task. */
+    function adoptedNow() {
+      return task != null || adopted?.id === draft.id;
     }
 
     function render() {
@@ -257,16 +157,16 @@ export function openWizard(ctx, entry, task) {
     /** The keys holding back the step on screen, as text, and the buttons that follow them. */
     function update() {
       if (!draft) return;
-      const keys = validateDraft(draft, { isNew, engineCurrent: ctx.engineCurrent, original });
+      const keys = saveKeys(draft, { isNew, engineCurrent: ctx.engineCurrent, original, task, adopted });
       const held = stepKeys(keys, step);
       errors.replaceChildren(...held.map((key) => note(t(key))));
       body.disabled = busy;
       cancel.disabled = busy;
       back.hidden = step === 1;
       back.disabled = busy;
-      next.hidden = step === LAST;
+      next.hidden = step === STEPS;
       next.disabled = busy || held.length > 0;
-      save.hidden = step !== LAST;
+      save.hidden = step !== STEPS;
       save.disabled = busy || keys.length > 0;
     }
 
@@ -282,10 +182,10 @@ export function openWizard(ctx, entry, task) {
 
     /** A change of the repository; step 2 is drawn again when what it shows changes with it. */
     function changeRepository(changes) {
-      const shown = repositoryShown();
-      draft = setRepository(draft, changes, original);
+      const shown = view();
+      ({ draft, changing } = editRepository({ draft, changing }, changes, original));
       if (!draft.kit) kitFile = "";
-      if (step === 2 && repositoryShown() !== shown) render();
+      if (step === 2 && view() !== shown) render();
       else update();
     }
 
@@ -362,15 +262,16 @@ export function openWizard(ctx, entry, task) {
 
     // Step 2: the repository.
 
-    /** An edit whose repository is left as stored: only its kit, again, and «Change repository». */
-    const unchanged = () => !isNew && !changing && sameRepository(draft, original);
-    const repositoryShown = () => (unchanged() ? "stored" : draft.repoState);
+    /** "stored": an edit's repository left as stored, only its kit again and «Change repository»; else the state. */
+    function view() {
+      return repositoryView(draft, original, changing);
+    }
     const repoParams = () => ({ destination: draft.destination, path: draft.path, password: draft.password });
 
     function repositoryStep() {
       const where = note(t("wizard.repo.where", { repo: `${draft.destination}:${draft.path}` }));
       const kitDone = draft.kit && kitFile ? note(t("wizard.kit.done", { filename: kitFile })) : null;
-      if (unchanged()) {
+      if (view() === "stored") {
         return [
           where,
           note(t("wizard.kit.why")),
@@ -421,7 +322,7 @@ export function openWizard(ctx, entry, task) {
 
     /** The recovery kit as a file: the stored plan's, or that of the repository on screen. */
     function onKit() {
-      const params = unchanged() ? { id: draft.id } : { id: draft.id, name: draft.name, ...repoParams() };
+      const params = kitParams(draft, view());
       return run(t("wizard.kit.reading"), async () => {
         const { filename, text } = await api.call("kit", params);
         saveFile(dialog, filename, text);
@@ -645,7 +546,9 @@ export function openWizard(ctx, entry, task) {
       const s = draft.schedule;
       const n = draft.notify;
       const setNotify = (changes) => set({ notify: { ...draft.notify, ...changes } });
-      const found = adopted?.id === draft.id ? adopted : null;
+      const found = !task && adopted?.id === draft.id ? adopted : null;
+      // A lookup that failed holds Save (err.adopt): it can be made again.
+      const lookAgain = !adoptedNow() && buttons(button(t("wizard.adopt_retry"), adopt));
       let when;
       if (s.kind === "custom") {
         when = note(t("wizard.custom", { schedule: describe(s, t) }));
@@ -673,6 +576,7 @@ export function openWizard(ctx, entry, task) {
         found?.task && note(t("wizard.adopt", { name: found.task.name })),
         found?.duplicates.length > 0 &&
           note(t("wizard.duplicates", { names: found.duplicates.map((d) => d.name).join(", ") }), "warn"),
+        lookAgain,
         when,
         check(t("wizard.notify"), n.enable, (on) => {
           setNotify({ enable: on });
@@ -694,14 +598,8 @@ export function openWizard(ctx, entry, task) {
 
     /** A plan with no task of its own: a task whose command already names its id supplies the schedule shown. */
     function adopt() {
-      const { id } = draft;
       return run(t("wizard.task_reading"), async () => {
-        const found = await findTask(dsm, id);
-        if (found.task) {
-          const detail = await dsm.getTask(found.task.id);
-          draft = { ...draft, schedule: fromTask(detail.schedule), notify: { ...detail.notify } };
-        }
-        adopted = { id, ...found };
+        ({ adopted, draft } = await adoptTask(dsm, draft));
       });
     }
 
@@ -711,7 +609,7 @@ export function openWizard(ctx, entry, task) {
       update();
       let reply;
       try {
-        reply = await savePlan(ctx, draft, { isNew, original, packages, task, written, now: new Date() });
+        reply = await savePlan(ctx, draft, { isNew, original, packages, task, adopted, written, now: new Date() });
       } catch (error) {
         reply = { outcome: "refused", error };
       } finally {
@@ -721,7 +619,7 @@ export function openWizard(ctx, entry, task) {
         result = reply.outcome;
         dialog.close();
       } else if (reply.outcome === "invalid") {
-        go(keyStep(reply.keys[0]));
+        go(keyStep(reply.keys[0]) || STEPS);
       } else if (reply.outcome === "refused") {
         const to = refusalStep(reply.error);
         if (to) go(to);

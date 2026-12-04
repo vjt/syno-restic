@@ -254,13 +254,13 @@ export const STRINGS = {
     "cleanup.copies": "Root's copies of the plans, its cache and its logs, in {dir}.",
     "cleanup.running": "A backup running now fails.",
     "cleanup.kept":
-      "The plans and the destinations stay in the package: DSM asks whether to keep them when you uninstall it. " +
-      "If you keep them, the destinations stay on the NAS with their credentials.",
+      "The plans and the destinations, with their passwords and credentials, stay in the package's data. DSM may " +
+      "ask whether to keep that data when you uninstall the package; it may stay on the NAS either way.",
     "cleanup.remove": "Remove",
     "cleanup.removing": "Removing…",
     "cleanup.done":
-      "You can uninstall the package now: DSM asks whether to keep the plans and destinations. If you keep them, " +
-      "the destinations stay on the NAS with their credentials.",
+      "You can uninstall the package now. DSM may ask whether to keep its data: the plans and the destinations, " +
+      "with their passwords and credentials, may stay on the NAS either way.",
     "cleanup.timeout":
       "The scheduled tasks are deleted, but the engine is still there after two minutes: press «Prepare for " +
       "uninstall» again.",
@@ -530,13 +530,13 @@ export const STRINGS = {
     "cleanup.copies": "Le copie dei piani che tiene root, la sua cache e i suoi log, in {dir}.",
     "cleanup.running": "Un backup in corso non riesce.",
     "cleanup.kept":
-      "I piani e le destinazioni restano nel pacchetto: quando lo disinstalli DSM chiede se tenerli. Se li " +
-      "tieni, le destinazioni restano sul NAS con le loro credenziali.",
+      "I piani e le destinazioni, con le loro password e credenziali, restano nei dati del pacchetto. Quando lo " +
+      "disinstalli DSM può chiedere se tenere quei dati; possono restare sul NAS in ogni caso.",
     "cleanup.remove": "Rimuovi",
     "cleanup.removing": "Rimozione in corso…",
     "cleanup.done":
-      "Ora puoi disinstallare il pacchetto: DSM chiede se tenere i piani e le destinazioni. Se li tieni, le " +
-      "destinazioni restano sul NAS con le loro credenziali.",
+      "Ora puoi disinstallare il pacchetto. DSM può chiedere se tenerne i dati: i piani e le destinazioni, con le " +
+      "loro password e credenziali, possono restare sul NAS in ogni caso.",
     "cleanup.timeout":
       "Le attività pianificate sono eliminate, ma dopo due minuti il motore è ancora lì: premi di nuovo " +
       "«Prepara la disinstallazione».",

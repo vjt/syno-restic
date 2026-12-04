@@ -3,7 +3,7 @@
     "step_title": "Before you uninstall",
     "items": [
       {
-        "desc": "Open syno-restic and use «Prepare for uninstall» first: it removes the scheduled tasks and the root-owned engine. Tasks left behind fail and DSM mails you."
+        "desc": "Open syno-restic and use «Prepare for uninstall» first: it removes the scheduled tasks and the root-owned engine. Tasks left behind keep running as root, with the plans' passwords and credentials, after the package is gone."
       }
     ]
   }

@@ -218,7 +218,7 @@ restic's read locks allow it. Prune takes restic's exclusive lock and runs only 
    under `target/`. Build a package that bundles restic and rclone for x86_64 and aarch64. Answers go into this
    document.
 1. **Engine and package.** `syno-restic run backup|prune|check` driven by `config.json`, written by hand; the
-   package installs the binaries and the data dir; CI builds the packages and runs the tests. the reference NAS moves
+   package installs the binaries and the data dir; CI builds the packages and runs the tests. The reference NAS moves
    from the current shell script to it, on the same repository (same host and paths, so restic keeps finding the
    parent snapshot; the shell version's snapshots get the `plan:<id>` tag with `restic tag --add`).
 2. **Plans from the interface.** Destinations (Drive, SFTP), plan wizard, schedule and notifications through Task
@@ -238,8 +238,8 @@ restic's read locks allow it. Prune takes restic's exclusive lock and runs only 
 
 ## Current state
 
-A shell version (`bin/backup`, `bin/syno-restic`) runs the reference NAS's backup today with the paths and the destination
-written into the scripts. It stays until milestone 1 replaces it.
+A shell version (`bin/backup`, `bin/syno-restic`) runs the reference NAS's backup today with the paths and the
+destination written into the scripts. It stays until milestone 1 replaces it.
 
 ## Spike results
 
@@ -445,8 +445,10 @@ override the sections above, «What the spike changes» included, where they dis
 13. **Cleanup for uninstall**: the page deletes every task of ours and, with the password, runs a one-off root task
     that removes the state dir. A deleted plan's approved copy stays there until then, readable by root only.
     Replaces «Uninstall»'s «a leftover task whose binary is gone fails»: the engine lives outside the package, so a
-    task left behind keeps running root's copy of its plan after an uninstall. What DSM's uninstall dialog asks
-    is not measured yet; `synopkg uninstall` keeps the package's data and user (Milestone 2 measurements).
+    task left behind keeps running root's copy of its plan after an uninstall, as root, with the plan's credentials.
+    Only a task approved and not run since fails (exit 2): root has no copy of the version it names. What DSM's
+    uninstall dialog asks is not measured yet; `synopkg uninstall` keeps the package's data and user (Milestone 2
+    measurements).
 
 ### Where things live (milestone 2)
 

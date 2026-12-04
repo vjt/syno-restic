@@ -22,12 +22,13 @@ You need DSM 7.2, a local administrator account, and a Google account or an SFTP
 1. Download the package for your NAS: `syno-restic-<version>-x86_64.spk` for an Intel or AMD NAS,
    `syno-restic-<version>-armv8.spk` for a 64-bit ARM one (`uname -m` says `x86_64` or `aarch64`). Releases go on
    the [releases page](https://github.com/vjt/syno-restic/releases); none is published yet. Until then the
-   packages are the `spk-amd64` and `spk-arm64` artifacts of a CI run (a GitHub login downloads them), kept 7 days
-   for a run on `main` and 1 day for any other branch.
+   packages are the `spk-amd64` and `spk-arm64` artifacts of a CI run of `main` (event «push» in the repository's
+   Actions; a GitHub login downloads them), which expire after 7 days. Never install the artifacts of a pull
+   request's run: anyone can open one, and the digests its package shows vouch only for its own code.
 2. In DSM: **Package Center → Manual Install**, pick the file. The package is not signed by Synology, so DSM may
    warn about a third-party package: confirm to go on.
 3. Open **syno-restic** from DSM's main menu, logged in as a local administrator. Nobody else gets in: users of a
-   domain or LDAP directory, administrators included, see «Local administrators only».
+   domain or LDAP directory, administrators included, get the message «Local administrators only» (see «Trust»).
 
 ## Approve the engine
 
@@ -43,10 +44,10 @@ dialog with:
 
 **Install** asks your DSM password: a task that runs as root changes only with it, as in DSM's own Task Scheduler.
 The page then creates a one-off root task with the script, runs it, and deletes it when it is done. The script
-copies the three programs from the package into `/volumeN/@syno-restic/bin` (`/volumeN` is the volume the package
-is installed on), makes them root's, checks each copy against the digest shown (`sha256sum -c`), and only then swaps
-it in. If the engine is still not installed after two minutes, the page says so and keeps the script on screen: run
-it as root over SSH to see why.
+copies the three programs from the package into `/volumeN/@syno-restic/bin` (`/volumeN`: the volume the package is
+installed on), makes them root's, checks each copy against the digest shown (`sha256sum -c`), and only then swaps it
+in. If the engine is still not installed after two minutes, the page says so and keeps the script on screen: run it
+as root over SSH to see why.
 
 Until the engine is current, no plan can be created, saved or approved. After an upgrade the scheduled backups keep
 running the previous engine until you approve the new one.
@@ -67,7 +68,9 @@ Open the file for your NAS's architecture, from the release whose version the di
 the three digests is the same. **No release has been published yet**: until one with `SHA256SUMS-<arch>` exists,
 there is nothing published to compare the digests with.
 
-Once installed, root can check the copies at any time: `cd /volume1/@syno-restic/bin && sha256sum -c SHA256SUMS`.
+Here and below, `/volumeN` is the volume the package is installed on: `readlink /var/packages/syno-restic/target`
+prints `/volumeN/@appstore/syno-restic`. Replace N in any command you copy. Once installed, root can check the
+copies at any time: `cd /volumeN/@syno-restic/bin && sha256sum -c SHA256SUMS`.
 
 ## Add a destination
 
@@ -83,9 +86,10 @@ A destination is where the repositories live: a Google Drive or an SFTP account.
   the page shows its public line: add it to `~/.ssh/authorized_keys` of that user on the server. The server's host
   key is not checked (see «Trust»).
 
-**Test** lists the destination's top folders with rclone. Saving a destination again (a new token, a new password)
-makes every plan that uses it wait for approval, as each plan carries its own copy of its destination. A
-destination cannot be deleted while plans use it; deleting one removes the connection, never the backups.
+**Test** lists the destination's top folders with rclone. Each plan carries its own copy of its destination: saving
+a destination again with a change (a new token, a new password) makes the plans whose copy changes wait for
+approval, and the page names them. A destination cannot be deleted while plans use it; deleting one removes the
+connection, never the backups.
 
 ## Create a plan
 
@@ -107,7 +111,7 @@ Under **Plans**, **New plan** opens a wizard of five steps:
 `syno-restic: <name>`, run as root, whose command is
 
 ```
-/volume1/@syno-restic/bin/syno-restic run backup <id> --sha256 <digest>
+/volumeN/@syno-restic/bin/syno-restic run backup <id> --sha256 <digest>
 ```
 
 where `<digest>` is the SHA-256 of the plan as saved. From then on Task Scheduler runs the plan: the list shows it
@@ -169,18 +173,21 @@ stays in the state dir until «Prepare for uninstall».
    fails. Tasks made by hand for `run check` or `run prune` are not touched: delete them in Task Scheduler.
 2. Uninstall the package in Package Center. The package carries a note for DSM to show first, saying to do step 1.
 
-Skipping step 1 leaves the tasks and the engine behind, and the engine lives outside the package: a task left
-behind keeps running root's copy of its plan after the package is gone.
+Skipping step 1 leaves the tasks and the engine behind, and the engine lives outside the package: after the
+package is gone, a task left behind keeps running root's copy of its plan, as root, with the plan's password and
+credentials. Only a task approved and not run since fails (exit 2): root has no copy of the version it names.
 
 **What stays.** Uninstalled with `synopkg uninstall` from a root shell, DSM keeps the package's data directories and
 its user `syno-restic`. `/volumeN/@appdata/syno-restic` then still holds the destinations, with their tokens, keys
 and passwords, and the plans as last saved, with their repository passwords, readable by that user. Package Center
 may ask whether to keep the package's data; what it removes when told not to has not been checked yet. To remove
-them by hand, as root, with your volume in place of `volume1`:
+that data by hand, as root, once the package is uninstalled (`/var/packages/syno-restic` is gone by then, so the
+commands look on every volume):
 
 ```sh
-rm -rf /volume1/@appconf/syno-restic /volume1/@appdata/syno-restic /volume1/@apphome/syno-restic \
-  /volume1/@appshare/syno-restic
+rm -rf /volume*/@appconf/syno-restic /volume*/@appdata/syno-restic /volume*/@apphome/syno-restic \
+  /volume*/@appshare/syno-restic
+ls -d /volume*/@app*/syno-restic      # «No such file or directory» once nothing is left
 ```
 
 The backups stay in their destinations either way.
@@ -318,7 +325,8 @@ cannot silently turn a rule off.
 - `plan.check_subset`: restic's `--read-data-subset` for `run check` (`"1/20"`, `"5%"`); empty checks the
   repository's structure only.
 - `password`: the repository's password.
-- `remote`: `name` (1 to 32 of `a-z0-9-`, the name in `repository`), `type`, and `options`, each on one line:
+- `remote`: `name` (1 to 32 of `a-z0-9-`, not starting or ending with `-`; the name in `repository`), `type`, and
+  `options`, each on one line:
 
   | type | required | optional |
   |---|---|---|
@@ -332,7 +340,7 @@ changes. The engine never creates a repository. To make one, put the same remote
 let restic ask the new password:
 
 ```sh
-ROOT=/volume1/@syno-restic
+ROOT=/volumeN/@syno-restic     # N: the package's volume
 umask 077
 RCLONE_CONFIG="$ROOT/tmp/setup.conf" "$ROOT/bin/rclone" config      # see rclone.org/docs for your provider
 RCLONE_CONFIG="$ROOT/tmp/setup.conf" TMPDIR="$ROOT/tmp" "$ROOT/bin/restic" init \
@@ -346,7 +354,7 @@ In DSM: Control Panel, Task Scheduler, Create, Scheduled Task, User-defined scri
 Task Settings, Run command:
 
 ```
-/volume1/@syno-restic/bin/syno-restic run backup docs
+/volumeN/@syno-restic/bin/syno-restic run backup docs
 ```
 
 Without `--sha256` the engine runs root's copy as it is, never reads what the package saved, and refuses (exit 2)

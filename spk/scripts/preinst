@@ -1,3 +1,10 @@
 #!/bin/sh
-# Nothing to do.
-exit 0
+# restic and rclone are downloaded, not carried (scripts/bins). DSM aborts the install when preinst fails, so they
+# are fetched here, into the var dir, when DSM has made that dir already; postinst moves them into place, or fetches
+# them itself. On an upgrade preupgrade has staged them already, and this only checks them.
+if [ ! -d "${SYNOPKG_PKGVAR:-}" ] || [ ! -w "$SYNOPKG_PKGVAR" ]; then
+  exit 0
+fi
+# shellcheck source=spk/scripts/bins
+. "$(dirname "$0")/bins"
+bins_place "$SYNOPKG_PKGVAR/bins.staged"

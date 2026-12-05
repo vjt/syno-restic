@@ -1,3 +1,8 @@
 #!/bin/sh
 # DSM creates the package's var dir 0755; what the package keeps there (destinations, staged plans) wants 0700.
-chmod 0700 "${SYNOPKG_PKGVAR:?}"
+chmod 0700 "${SYNOPKG_PKGVAR:?}" || exit 1
+# restic and rclone (scripts/bins): what preinst or preupgrade staged, downloaded if nothing was.
+# shellcheck source=spk/scripts/bins
+. "$(dirname "$0")/bins"
+bins_place "${SYNOPKG_PKGDEST:?}/bin" "$SYNOPKG_PKGVAR/bins.staged"
+rm -rf "$SYNOPKG_PKGVAR/bins.staged"

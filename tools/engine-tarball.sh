@@ -1,8 +1,10 @@
 #!/bin/sh
-# Packs the engine binaries of the built dist/syno-restic-<version>-<dsm arch>.spk into
+# Packs the engine of the built dist/syno-restic-<version>-<dsm arch>.spk into
 # dist/syno-restic-engine_<version>_<goarch>.tar.gz (entries syno-restic, restic, rclone, mode 755) and writes
-# dist/SHA256SUMS: the tarball, then one line per binary. The binaries come out of the .spk's package.tgz, so the
-# tarball carries exactly the bytes the package ships. Run after tools/build-spk.sh.
+# dist/SHA256SUMS: the tarball, then one line per binary. syno-restic comes out of the .spk's package.tgz; restic and
+# rclone, which the package downloads when it is installed, are fetched with tools/fetch-bins.sh. Each of the three
+# must hash to the digest of the .spk's ui/engine.json, so the tarball carries exactly the programs the package
+# installs. For releases: CI runs it on tags only. Run after tools/build-spk.sh.
 # Usage: tools/engine-tarball.sh <amd64|arm64>
 set -eu
 goarch=${1:?usage: tools/engine-tarball.sh <amd64|arm64>}
@@ -19,9 +21,14 @@ work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
 mkdir "$work/spk" "$work/engine"
 tar -C "$work/spk" -xf "$spk" package.tgz
-tar -C "$work/spk" -xzf "$work/spk/package.tgz" bin
+tar -C "$work/spk" -xzf "$work/spk/package.tgz" bin/syno-restic ui/engine.json
+cp "$work/spk/bin/syno-restic" "$work/engine/syno-restic"
+tools/fetch-bins.sh "$goarch" "$work/engine"
+engine=$(cat "$work/spk/ui/engine.json")
 for f in syno-restic restic rclone; do
-  cp "$work/spk/bin/$f" "$work/engine/$f"
+  want=$(printf '%s\n' "$engine" | sed -n "s/.*\"$f\":\"\([0-9a-f]\{64\}\)\".*/\1/p")
+  got=$(sha256sum "$work/engine/$f" | cut -d' ' -f1)
+  [ "$want" = "$got" ] || { echo "$f hashes to $got, the package's ui/engine.json says ${want:-nothing}" >&2; exit 1; }
   chmod 755 "$work/engine/$f"
 done
 tar -C "$work/engine" --owner=0 --group=0 --numeric-owner -czf "dist/$tarball" syno-restic restic rclone

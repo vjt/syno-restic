@@ -9,6 +9,19 @@ and the [milestones](https://github.com/vjt/syno-restic/issues). Milestone 0 is 
 
 [restic]: https://restic.net
 
+## Installing needs internet
+
+The `.spk` carries the engine (`syno-restic`) and the interface, not restic and rclone. When DSM installs or upgrades
+the package, the package's scripts download restic 0.20.0 and rclone 1.76.0 for the NAS's architecture from their
+GitHub releases and check each against two SHA-256 digests the package carries: the release archive's (the one
+upstream publishes, committed in `tools/bins.sha256`), then the program's (the one `ui/engine.json` names). The NAS
+must therefore reach github.com to install or upgrade the package; it needs internet anyway to back up to Google
+Drive. An upgrade that keeps the same restic and rclone reuses the installed ones and downloads nothing.
+
+When a download fails or does not match, the script that ran it fails and DSM shows its message: an upgrade stops
+before the installed version is touched, and an install never leaves an unchecked program in place. Install again
+once the NAS is online. The scripts use DSM's own `curl`, `sha256sum`, `bzip2` and `unzip` (or `7z` for either).
+
 ## Milestone 1: running the engine by hand
 
 Milestone 1 ships the engine only: `syno-restic run backup|prune|check <plan>`, run as root by DSM's Task
@@ -68,10 +81,9 @@ mv "$ROOT/bin.new" "$ROOT/bin"
 ```
 
 The checksums come from the same place as the tarball, so they catch a damaged download, not a compromised
-release: take the release from the project's GitHub page. A CI run's `engine-<arch>` artifact has the same files
-with the checksums named `SHA256SUMS`; it is kept 7 days for a run on `main` and 1 day for any other
-branch or tag. An upgrade is the same commands with the new `VERSION`; delete `bin.old`
-once the next scheduled run has worked.
+release: take the release from the project's GitHub page. CI builds the tarball for release tags only: no CI
+artifact carries it. An upgrade is the same commands with the new `VERSION`; delete `bin.old` once the next
+scheduled run has worked.
 
 ### Rclone remotes
 
@@ -207,6 +219,8 @@ that is checked against a digest.
 ## Development
 
 The engine is a Go binary (`cmd/syno-restic`). Tests run in GitHub Actions: `tools/ci-test.sh` pushes the current
-branch and waits for the run on that commit.
+branch and waits for the run on that commit. CI keeps the packages of a run on `main` (7 days) or on a tag (1 day)
+as the artifacts `spk-amd64` and `spk-arm64`; any other branch or pull request builds and checks them and uploads
+nothing. `tools/fetch-bins.sh <amd64|arm64> <dir>` downloads the pinned restic and rclone, checked, for local use.
 
 MIT licensed.

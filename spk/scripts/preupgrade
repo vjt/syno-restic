@@ -1,3 +1,7 @@
 #!/bin/sh
-# Nothing to do.
-exit 0
+# DSM aborts the upgrade, leaving the installed version as it is, when preupgrade fails. restic and rclone
+# (scripts/bins) are staged in the var dir here, taken from the installed version when they match this version's
+# pins, downloaded otherwise; postinst moves them into place.
+# shellcheck source=spk/scripts/bins
+. "$(dirname "$0")/bins"
+bins_place "${SYNOPKG_PKGVAR:?}/bins.staged" "${SYNOPKG_PKGDEST:+$SYNOPKG_PKGDEST/bin}"

@@ -1,0 +1,98 @@
+# shellcheck shell=sh
+# Sourced by the lifecycle scripts: restic and rclone are not in the package, they are downloaded when DSM installs
+# or upgrades it. Each line of scripts/pins (written by tools/build-spk.sh) is
+#   <name> <SHA-256 of the upstream release archive> <SHA-256 of the program in it> <archive URL>
+# and the program's digest is the one ui/engine.json carries. bins_place <dir> [<seed dir>] makes <dir>/restic and
+# <dir>/rclone those programs: one already there that hashes to its pin is kept; otherwise it is linked or copied
+# from <seed dir> when the file there hashes to the pin, or else downloaded, the archive checked against its pin,
+# the program unpacked and checked against its own. It goes in under a temporary name and is renamed only once
+# checked, so a failure leaves no partial or unchecked program under its name. Downloading needs curl, sha256sum,
+# and bzip2 (restic) and unzip (rclone), or 7z for either. On failure the message goes to $SYNOPKG_TEMP_LOGFILE,
+# which DSM shows, and the script exits 1.
+
+bins_pins=$(dirname "$0")/pins
+bins_tmp='' # <dir>/.<name> while a program is placed: its .new and .archive are removed on failure
+
+bins_fail() { # bins_fail <English> <Italian>
+  case ${SYNOPKG_DSM_LANGUAGE:-} in
+    ita) msg=$2 ;;
+    *) msg=$1 ;;
+  esac
+  [ -z "$bins_tmp" ] || rm -f "$bins_tmp.new" "$bins_tmp.archive"
+  [ -z "${SYNOPKG_TEMP_LOGFILE:-}" ] || printf '%s\n' "$msg" > "$SYNOPKG_TEMP_LOGFILE"
+  printf '%s\n' "$msg" >&2
+  exit 1
+}
+
+bins_sum() { # the file's SHA-256, or nothing
+  sha256sum "$1" 2>/dev/null | cut -d' ' -f1
+}
+
+bins_has() {
+  command -v "$1" >/dev/null 2>&1
+}
+
+bins_need() { # bins_need <name> <tool> [<alternative>]: one of them is installed
+  if bins_has "$2" || { [ -n "${3:-}" ] && bins_has "$3"; }; then
+    return 0
+  fi
+  bins_fail "To install $1, syno-restic needs $2${3:+ or $3}, which is not on the NAS." \
+    "Per installare $1, syno-restic ha bisogno di $2${3:+ o $3}, che sul NAS manca."
+}
+
+bins_download() { # bins_download <name> <archive digest> <url> <archive> <program>
+  name=$1 asum=$2 url=$3 arc=$4 out=$5
+  bins_need "$name" curl
+  bins_need "$name" sha256sum
+  case $url in
+    *.bz2) bins_need "$name" bzip2 7z ;;
+    *.zip) bins_need "$name" unzip 7z ;;
+    *) bins_fail "scripts/pins: no way to unpack $url." "scripts/pins: non so come estrarre $url." ;;
+  esac
+  curl -fsSL --connect-timeout 30 --speed-limit 1024 --speed-time 60 --retry 2 -o "$arc" "$url" </dev/null ||
+    bins_fail "syno-restic could not download $name from $url. The NAS needs internet access to install or upgrade the package: check its network and try again." \
+      "syno-restic non è riuscito a scaricare $name da $url. Il NAS deve poter accedere a internet per installare o aggiornare il pacchetto: controlla la rete e riprova."
+  [ "$(bins_sum "$arc")" = "$asum" ] || bins_mismatch "$name" "$url"
+  case $url in
+    *.bz2) if bins_has bzip2; then bzip2 -dc "$arc"; else 7z x -so "$arc"; fi ;;
+    *.zip) # the program is <archive name>/<name> in the zip
+      m=$(basename "$url" .zip)/$name
+      if bins_has unzip; then unzip -p "$arc" "$m"; else 7z x -so "$arc" "$m"; fi
+      ;;
+  esac > "$out" 2>/dev/null ||
+    bins_fail "syno-restic could not unpack $name from $url." "syno-restic non è riuscito a estrarre $name da $url."
+  rm -f "$arc"
+}
+
+bins_mismatch() { # bins_mismatch <name> <url>
+  bins_fail "$1 downloaded from $2 does not match the SHA-256 digest the package carries, so it was not installed. Try again later; if it happens again, report it at https://github.com/vjt/syno-restic/issues." \
+    "$1 scaricato da $2 non corrisponde al digest SHA-256 del pacchetto, quindi non è stato installato. Riprova più tardi; se succede ancora, segnalalo su https://github.com/vjt/syno-restic/issues."
+}
+
+bins_place() { # bins_place <dir> [<seed dir>]
+  dir=$1 seed=${2:-}
+  [ -f "$bins_pins" ] || bins_fail "The package has no scripts/pins: it is broken." "Il pacchetto non ha scripts/pins: è danneggiato."
+  mkdir -p "$dir" || bins_fail "syno-restic cannot create $dir." "syno-restic non può creare $dir."
+  while read -r name asum psum url; do
+    [ -n "$name" ] || continue
+    f=$dir/$name
+    if [ -f "$f" ] && [ ! -L "$f" ] && [ "$(bins_sum "$f")" = "$psum" ]; then
+      continue
+    fi
+    bins_tmp=$dir/.$name
+    new=$bins_tmp.new arc=$bins_tmp.archive
+    rm -f "$new" "$arc"
+    s=${seed:+$seed/$name}
+    if [ -n "$s" ] && [ -f "$s" ] && [ ! -L "$s" ] && [ "$(bins_sum "$s")" = "$psum" ]; then
+      ln "$s" "$new" 2>/dev/null || cp "$s" "$new" ||
+        bins_fail "syno-restic cannot write $new." "syno-restic non può scrivere $new."
+    else
+      bins_download "$name" "$asum" "$url" "$arc" "$new"
+    fi
+    [ "$(bins_sum "$new")" = "$psum" ] || bins_mismatch "$name" "$url"
+    if ! chmod 755 "$new" || ! mv -f "$new" "$f"; then
+      bins_fail "syno-restic cannot write $f." "syno-restic non può scrivere $f."
+    fi
+    bins_tmp=''
+  done < "$bins_pins"
+}

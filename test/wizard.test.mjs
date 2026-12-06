@@ -426,7 +426,7 @@ test("savePlan, a new plan no task runs: plans.save creates it, then its task is
     [
       "createTask",
       {
-        name: "syno-restic: Documents",
+        name: "syno-restic documents",
         enable: true,
         schedule: toTask(draft.schedule, now),
         script: `${STATE_DIR}/bin/syno-restic run backup documents --sha256 ${B}`,
@@ -519,6 +519,6 @@ test("savePlan, an untouched edit of each preview plan: the plan goes back as st
     const [, params] = trace.find(([name]) => name === "plans.save");
     assert.deepEqual(params, { create: false, plan: stored, destination: "", path: "", password: "" }, entry.plan.id);
     const spec = trace.at(-1).find((arg) => typeof arg === "object");
-    assert.equal(spec.name, `syno-restic: ${entry.plan.name}`);
+    assert.equal(spec.name, `syno-restic ${entry.plan.id}`);
   }
 });

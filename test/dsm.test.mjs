@@ -2,6 +2,8 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { createDsm, DsmError } from "../ui/lib/dsm.js";
+import { errorText } from "../ui/lib/dom.js";
+import { setLang } from "../ui/lib/i18n.js";
 import { fakeFetch, httpError, networkError } from "./fake-fetch.mjs";
 
 const fixture = (name) => JSON.parse(readFileSync(new URL(`fixtures/dsm/${name}`, import.meta.url), "utf8"));
@@ -33,14 +35,14 @@ const isDsmError = (code) => (err) => err instanceof DsmError && err.code === co
 
 const command = `/volume1/@syno-restic/bin/syno-restic run backup docs --sha256 ${"a".repeat(64)}`;
 const spec = {
-  name: "syno-restic: Documents",
+  name: "syno-restic docs",
   enable: true,
   schedule: fixture("task-get.json").data.schedule,
   script: command,
   notify: { enable: true, mail: "admin@example.com", onlyOnError: false },
 };
 const specParams = {
-  name: "syno-restic: Documents",
+  name: "syno-restic docs",
   owner: "root",
   enable: true,
   type: "script",
@@ -153,6 +155,35 @@ test("confirmPassword posts PasswordConfirm auth v2 and returns SynoConfirmPWTok
   assert.deepEqual(params(calls[1].form), { password: "pw" });
 });
 
+// DSM's reply to a wrong password, measured on DSM 7.2.2: one request, and 3121 is no session code to renew on.
+test("confirmPassword: a wrong password is DsmError 3121 «wrong_password» after one request, and reads so", async () => {
+  const { dsm, calls } = await started(fail(3121));
+  let refused;
+  await assert.rejects(dsm.confirmPassword("wrong"), (err) => {
+    refused = err;
+    return isDsmError(3121)(err) && err.key === "wrong_password";
+  });
+  assert.equal(calls.length, 2);
+  setLang("en");
+  assert.equal(errorText(refused), "Wrong password.");
+  setLang("it");
+  assert.equal(errorText(refused), "Password errata.");
+  setLang("en");
+});
+
+test("a 3121 from any call but PasswordConfirm keeps its code", async () => {
+  const { dsm } = await started(fail(3121), fail(152));
+  let other;
+  await assert.rejects(dsm.createTask(spec, "CONFIRM"), (err) => {
+    other = err;
+    return isDsmError(3121)(err) && !err.key;
+  });
+  setLang("en");
+  assert.equal(errorText(other), "Error 3121");
+  // Any other refusal of PasswordConfirm keeps its code too.
+  await assert.rejects(dsm.confirmPassword("pw"), (err) => isDsmError(152)(err) && !err.key);
+});
+
 test("createTask posts TaskScheduler.Root create v4: a root script task, its notification, the token", async () => {
   const { dsm, calls } = await started(ok({ id: 6 }));
   assert.equal(await dsm.createTask(spec, "CONFIRM"), 6);
@@ -179,10 +210,55 @@ test("runTask and deleteTask post TaskScheduler v2 with the root task", async ()
   }
 });
 
+// get_history_status_list v1 as measured on DSM 7.2.2 from an admin session: newest first, `stop_time` empty while
+// the run goes on, `timestamp` epoch seconds as a string.
+const history = [
+  { exit_code: 0, exit_type: "running", start_time: "2026-12-06 12:42:11", stop_time: "", timestamp: "1796557331" },
+  {
+    exit_code: 1,
+    exit_type: "normal",
+    start_time: "2026-12-05 04:00:00",
+    stop_time: "2026-12-05 04:00:02",
+    timestamp: "1796439602",
+  },
+  {
+    exit_code: 15,
+    exit_type: "by_signal",
+    start_time: "2026-12-04 04:00:00",
+    stop_time: "2026-12-04 04:01:00",
+    timestamp: "1796353260",
+  },
+  {
+    exit_code: 0,
+    exit_type: "normal",
+    start_time: "2026-12-03 04:00:00",
+    stop_time: "2026-12-03 04:00:05",
+    timestamp: "1796266805",
+  },
+];
+
+test("taskHistory reads get_history_status_list v1: each run, newest first, whether it ended and how", async () => {
+  const { dsm, calls } = await started(ok(history));
+  assert.deepEqual(await dsm.taskHistory(42), [
+    { timestamp: "1796557331", ended: false, exitCode: 0, signalled: false },
+    { timestamp: "1796439602", ended: true, exitCode: 1, signalled: false },
+    { timestamp: "1796353260", ended: true, exitCode: 15, signalled: true },
+    { timestamp: "1796266805", ended: true, exitCode: 0, signalled: false },
+  ]);
+  assertApi(calls[1].form, "SYNO.Core.TaskScheduler", "get_history_status_list", 1);
+  assert.deepEqual(params(calls[1].form), { id: 42 });
+});
+
+test("taskHistory: a task that never ran, or no such task, has no runs; a reply that is no list is DsmError 0", async () => {
+  const { dsm } = await started(ok([]), ok());
+  assert.deepEqual(await dsm.taskHistory(42), []);
+  await assert.rejects(dsm.taskHistory(42), isDsmError(0));
+});
+
 test("planTasks lists root script tasks from list v3, the script without «Run: »", async () => {
   const { dsm, calls } = await started(fixture("tasks-list.json"));
   assert.deepEqual(await dsm.planTasks(), [
-    { id: 6, name: "syno-restic: Documents", enable: true, nextRun: "2026-12-03 03:00", script: command },
+    { id: 6, name: "syno-restic docs", enable: true, nextRun: "2026-12-03 03:00", script: command },
   ]);
   assertApi(calls[1].form, "SYNO.Core.TaskScheduler", "list", 3);
 });
@@ -219,7 +295,7 @@ test("getTask reads get v4: the schedule as DSM returns it, the script and the n
   const { dsm, calls } = await started(reply);
   assert.deepEqual(await dsm.getTask(6), {
     id: 6,
-    name: "syno-restic: Documents",
+    name: "syno-restic docs",
     enable: true,
     schedule: reply.data.schedule,
     script: command,

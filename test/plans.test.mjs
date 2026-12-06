@@ -27,7 +27,7 @@ const C = "c".repeat(64);
 const now = new Date(2026, 11, 4, 10, 0);
 
 // The preview's plans (docs, photo, homes), its Task Scheduler (task 6 runs docs with docs's digest, task 7 runs
-// photo with another digest, nothing runs homes) and the package's engine.
+// photo with another digest and keeps the name 0.2.1 gave it, nothing runs homes) and the package's engine.
 const api = read("preview/api.json");
 const previewDsm = read("preview/dsm.json");
 const engine = read("preview/engine.json");
@@ -57,6 +57,12 @@ const task = (id, name, script) => ({ id, name, enable: true, nextRun: "2026-12-
 const gone = { state_dir: STATE_DIR, engine: { "syno-restic": "", restic: "", rclone: "" } };
 const installed = { state_dir: STATE_DIR, engine: engine.files };
 
+// A one-off task's history as dsm.taskHistory() reads it: no run before it runs, then one that ended with `exitCode`.
+function ranOnce(exitCode) {
+  let reads = 0;
+  return () => (reads++ === 0 ? [] : [{ timestamp: "1796557331", ended: true, exitCode, signalled: false }]);
+}
+
 /**
  * A ctx whose API and DSM record each call in `trace` as [name, ...arguments] and answer from `replies`: an Error is
  * thrown, a function is called with the arguments. askPassword gives `password` (null = cancelled).
@@ -68,6 +74,7 @@ function fakeCtx({ replies = {}, password = "pw", stateDir = STATE_DIR } = {}) {
     getTask: detail7,
     confirmPassword: "CONFIRM",
     createTask: 42,
+    taskHistory: ranOnce(0),
     status: gone,
     ...replies,
   };
@@ -78,7 +85,8 @@ function fakeCtx({ replies = {}, password = "pw", stateDir = STATE_DIR } = {}) {
     return typeof reply === "function" ? reply(...args) : reply;
   };
   const dsm = {};
-  for (const name of ["planTasks", "getTask", "confirmPassword", "createTask", "setTask", "runTask", "deleteTask"]) {
+  const methods = ["planTasks", "getTask", "confirmPassword", "createTask", "setTask", "runTask", "deleteTask"];
+  for (const name of [...methods, "taskHistory"]) {
     dsm[name] = (...args) => answer(name, ...args);
   }
   const ctx = {
@@ -96,7 +104,11 @@ const names = (trace) => trace.map(([name]) => name);
 const actionNames = (row) => row.actions.map((action) => action.name);
 const yes = async () => true;
 const no = async () => false;
-const instantly = async () => {};
+// A sleep that takes no time, and the clock it moves: runOnce's timeout is time on the clock.
+function fakeTime() {
+  let time = 0;
+  return { sleep: async (ms) => void (time += ms), clock: () => time };
+}
 
 test("the preview's three plans: approved, waiting for approval, not scheduled, each with its buttons", async () => {
   const { dsm, calls } = await dsmAnswering(listReply, get6, get7);
@@ -212,7 +224,7 @@ test("approvePlan reads the task's own schedule and notification, then asks the 
       "setTask",
       7,
       {
-        name: "syno-restic:   Photos ",
+        name: "syno-restic photo",
         enable: false,
         schedule: custom,
         script: `${ENGINE} run backup photo --sha256 ${C}`,
@@ -290,9 +302,9 @@ test("Delete asks about the plan's tasks only when it has some, naming them, in 
     rows.map((row) => deleteQuestion(row, t)),
     [
       "Delete the plan Home folders? The backups already taken stay in the destination.",
-      "Delete the plan Documents? It also deletes from Task Scheduler: «syno-restic: Documents». The backups already " +
+      "Delete the plan Documents? It also deletes from Task Scheduler: «syno-restic docs». The backups already " +
         "taken stay in the destination.",
-      "Delete the plan Documents? It also deletes from Task Scheduler: «syno-restic: Documents», «docs by hand». The " +
+      "Delete the plan Documents? It also deletes from Task Scheduler: «syno-restic docs», «docs by hand». The " +
         "backups already taken stay in the destination.",
     ],
   );
@@ -301,7 +313,7 @@ test("Delete asks about the plan's tasks only when it has some, naming them, in 
     rows.slice(0, 2).map((row) => deleteQuestion(row, t)),
     [
       "Eliminare il piano Home folders? I backup già fatti restano nella destinazione.",
-      "Eliminare il piano Documents? Elimina anche da Utilità di pianificazione: «syno-restic: Documents». I backup " +
+      "Eliminare il piano Documents? Elimina anche da Utilità di pianificazione: «syno-restic docs». I backup " +
         "già fatti restano nella destinazione.",
     ],
   );
@@ -349,7 +361,7 @@ test("uninstallTasks: the tasks whose script is a plan's command, never another"
 test("whatGoes names the tasks that go, the engine, and root's copies of the plans", () => {
   setLang("en");
   assert.deepEqual(whatGoes([task6, task7], STATE_DIR, t), [
-    "Every scheduled task of syno-restic: «syno-restic: Documents», «syno-restic:   Photos ».",
+    "Every scheduled task of syno-restic: «syno-restic docs», «syno-restic:   Photos ».",
     "The engine, in /volume1/@syno-restic/bin.",
     "Root's copies of the plans, its cache and its logs, in /volume1/@syno-restic.",
   ]);
@@ -364,7 +376,7 @@ test("prepareUninstall: the confirmation gets the tasks that would go; cancelled
     shown.push(...tasks);
     return false;
   };
-  assert.equal(await prepareUninstall(ctx, { confirm, now, sleep: instantly }), "cancelled");
+  assert.equal(await prepareUninstall(ctx, { confirm, now, ...fakeTime() }), "cancelled");
   assert.deepEqual(
     shown.map((each) => each.id),
     [6, 7],
@@ -377,7 +389,7 @@ test("prepareUninstall: every plan task goes, then a one-off root task removes t
   let polls = 0;
   const status = () => (++polls < 3 ? installed : gone);
   const { ctx, trace } = fakeCtx({ replies: { planTasks: [...others, ...listed], status } });
-  assert.equal(await prepareUninstall(ctx, { confirm: yes, now, sleep: instantly }), "done");
+  assert.equal(await prepareUninstall(ctx, { confirm: yes, now, ...fakeTime() }), "done");
   assert.deepEqual(trace, [
     ["planTasks"],
     ["deleteTask", 6],
@@ -387,7 +399,7 @@ test("prepareUninstall: every plan task goes, then a one-off root task removes t
     [
       "createTask",
       {
-        name: "syno-restic: remove the engine",
+        name: "syno-restic remove the engine",
         enable: false,
         schedule: idleSchedule(now),
         script: removeScript(STATE_DIR),
@@ -395,7 +407,9 @@ test("prepareUninstall: every plan task goes, then a one-off root task removes t
       },
       "CONFIRM",
     ],
+    ["taskHistory", 42],
     ["runTask", 42],
+    ["taskHistory", 42],
     ["status"],
     ["status"],
     ["status"],
@@ -405,14 +419,57 @@ test("prepareUninstall: every plan task goes, then a one-off root task removes t
 
 test("prepareUninstall: the password cancelled once the tasks went, the engine stays", async () => {
   const { ctx, trace } = fakeCtx({ password: null });
-  assert.equal(await prepareUninstall(ctx, { confirm: yes, now, sleep: instantly }), "no_password");
+  assert.equal(await prepareUninstall(ctx, { confirm: yes, now, ...fakeTime() }), "no_password");
   assert.deepEqual(names(trace), ["planTasks", "deleteTask", "deleteTask", "askPassword"]);
 });
 
 test("prepareUninstall: the engine still there after the wait, the one-off task deleted all the same", async () => {
   const { ctx, trace } = fakeCtx({ replies: { status: installed } });
-  assert.equal(await prepareUninstall(ctx, { confirm: yes, now, sleep: instantly }), "timeout");
+  assert.equal(await prepareUninstall(ctx, { confirm: yes, now, ...fakeTime() }), "timeout");
   assert.deepEqual(trace.at(-1), ["deleteTask", 42]);
+});
+
+test("prepareUninstall: the removal script fails → its exit code, no waiting, the one-off task deleted", async () => {
+  const { ctx, trace } = fakeCtx({ replies: { status: installed, taskHistory: ranOnce(1) } });
+  assert.deepEqual(await prepareUninstall(ctx, { confirm: yes, now, ...fakeTime() }), { failed: true, code: 1 });
+  assert.equal(names(trace).filter((name) => name === "status").length, 0);
+  assert.deepEqual(trace.at(-1), ["deleteTask", 42]);
+});
+
+// Deleting a task whose run goes on kills its script (measured on DSM 7.2.2).
+test("prepareUninstall: the removal still running at the timeout: running, the one-off task left alone", async () => {
+  const going = [{ timestamp: "1796557331", ended: false, exitCode: 0, signalled: false }];
+  let reads = 0;
+  const taskHistory = () => (reads++ === 0 ? [] : going);
+  const { ctx, trace } = fakeCtx({ replies: { status: installed, taskHistory } });
+  assert.equal(await prepareUninstall(ctx, { confirm: yes, now, ...fakeTime() }), "running");
+  assert.deepEqual(
+    trace.filter(([name]) => name === "deleteTask"),
+    [
+      ["deleteTask", 6],
+      ["deleteTask", 7],
+    ],
+  );
+});
+
+test("a script that failed or still runs has texts of its own, apart from the timeout's, in both languages", () => {
+  const vars = { code: 3, name: "syno-restic remove the engine", dir: STATE_DIR };
+  setLang("en");
+  assert.equal(
+    t("engine.failed", vars),
+    "The install script stopped with exit code 3: run the script above as root to see why.",
+  );
+  for (const lang of ["en", "it"]) {
+    setLang(lang);
+    for (const key of ["engine.failed", "cleanup.script_failed"]) {
+      assert.match(t(key, vars), /\b3\b/, `${lang} ${key}`);
+      assert.notEqual(t(key, vars), t(key.replace(/\..*/, ".timeout")), `${lang} ${key}`);
+    }
+    for (const key of ["engine.still_running", "cleanup.still_running"]) {
+      assert.ok(t(key, vars).includes("«syno-restic remove the engine»"), `${lang} ${key}`);
+    }
+  }
+  setLang("en");
 });
 
 test("prepareUninstall: a task that cannot be deleted stops it before the engine", async () => {
@@ -421,13 +478,13 @@ test("prepareUninstall: a task that cannot be deleted stops it before the engine
     if (id === 7) throw failure;
   };
   const { ctx, trace } = fakeCtx({ replies: { deleteTask } });
-  await assert.rejects(prepareUninstall(ctx, { confirm: yes, now, sleep: instantly }), failure);
+  await assert.rejects(prepareUninstall(ctx, { confirm: yes, now, ...fakeTime() }), failure);
   assert.deepEqual(names(trace), ["planTasks", "deleteTask", "deleteTask"]);
 });
 
 test("prepareUninstall: a state dir that is not /volumeN/@syno-restic stops it before anything", async () => {
   const { ctx, trace } = fakeCtx({ stateDir: "" });
-  await assert.rejects(prepareUninstall(ctx, { confirm: yes, now, sleep: instantly }), /state dir/);
+  await assert.rejects(prepareUninstall(ctx, { confirm: yes, now, ...fakeTime() }), /state dir/);
   assert.deepEqual(trace, []);
 });
 
@@ -441,15 +498,15 @@ test("the uninstall texts say that kept destinations keep their credentials, in 
   setLang("en");
 });
 
-// What DSM's uninstall asks is not measured, and `synopkg uninstall` keeps the package's data whatever it is told:
-// the texts say DSM may ask, and that the data may stay either way.
-test("the uninstall texts do not promise that DSM asks, nor that its answer removes the credentials", () => {
-  const hedge = { en: [/DSM may ask/, /either way/], it: [/DSM può chiedere/, /in ogni caso/] };
+// Measured on DSM 7.2.2: Package Center's uninstall shows the package's note and asks nothing about its data, and the
+// data and the package's user stay, as with `synopkg uninstall`.
+test("the uninstall texts say that uninstalling keeps the data, and where to read how to remove it", () => {
+  const plainly = { en: [/keeps (its|that) data on the NAS/, /README/], it: [/lascia (i suoi|quei) dati sul NAS/, /README/] };
   for (const lang of ["en", "it"]) {
     setLang(lang);
     for (const key of ["cleanup.kept", "cleanup.done"]) {
-      for (const re of hedge[lang]) assert.match(t(key), re, `${lang} ${key}`);
-      assert.doesNotMatch(t(key), /DSM asks|DSM chiede|If you keep|Se li tieni/, `${lang} ${key}`);
+      for (const re of plainly[lang]) assert.match(t(key), re, `${lang} ${key}`);
+      assert.doesNotMatch(t(key), /may ask|può chiedere|either way|in ogni caso|DSM asks|DSM chiede/, `${lang} ${key}`);
     }
   }
   setLang("en");

@@ -2,6 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { createDsm } from "../ui/lib/dsm.js";
+import * as tasks from "../ui/lib/tasks.js";
 import { backupCommand, matchPlans, parseCommand, readPlanTasks, taskName } from "../ui/lib/tasks.js";
 import { fakeFetch } from "./fake-fetch.mjs";
 
@@ -25,8 +26,25 @@ async function listedTasks(list = fixture("tasks-list.json"), get = fixture("tas
   return { tasks: await readPlanTasks(dsm), calls: calls.slice(1) };
 }
 
-test("taskName is «syno-restic: » and the plan's name", () => {
-  assert.equal(taskName({ id: "docs", name: "Documents" }), "syno-restic: Documents");
+// DSM's own vtype `schedulertaskname`, copied verbatim from DSM 7.2.2's Task Scheduler editor: a task whose name
+// fails it cannot be saved there, whatever else the admin changes in it (the schedule, the mail).
+const SCHEDULERTASKNAME = /^([A-Za-z0-9_\.\-][A-Za-z0-9 _\.\-]{0,127}[A-Za-z0-9_\.\-]|[A-Za-z0-9_\.\-])$/;
+
+test("taskName is «syno-restic » and the plan's id, never its name", () => {
+  assert.equal(taskName({ id: "docs", name: "Documents" }), "syno-restic docs");
+  assert.equal(taskName({ id: "photo", name: "  Photos: 2026 è " }), "syno-restic photo");
+});
+
+test("every task name the app writes passes DSM's own editor", () => {
+  assert.equal(tasks.INSTALL_TASK, "syno-restic install the engine");
+  assert.equal(tasks.REMOVE_TASK, "syno-restic remove the engine");
+  const ids = ["a", "0", "-", "docs", "0123456789-abcdefghij-klmnopqrst"];
+  assert.equal(ids.at(-1).length, 32);
+  const names = [...ids.map((id) => taskName({ id, name: "Documents: 2026 è" })), tasks.INSTALL_TASK, tasks.REMOVE_TASK];
+  for (const name of names) assert.match(name, SCHEDULERTASKNAME);
+  // The names 0.2.1 wrote: DSM's editor refused to save any change to those tasks.
+  assert.doesNotMatch("syno-restic: Documents", SCHEDULERTASKNAME);
+  assert.doesNotMatch("syno-restic: install the engine", SCHEDULERTASKNAME);
 });
 
 test("backupCommand is the fixture task's script", () => {
@@ -95,7 +113,7 @@ test("readPlanTasks: the plan tasks of list v3, each script read again with get 
   assert.deepEqual(tasks, [
     {
       id: 6,
-      name: "syno-restic: Documents",
+      name: "syno-restic docs",
       enable: true,
       nextRun: "2026-12-03 03:00",
       script: command,

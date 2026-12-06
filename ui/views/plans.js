@@ -13,6 +13,7 @@ import {
   prepareUninstall,
   whatGoes,
 } from "../lib/plans.js";
+import { REMOVE_TASK } from "../lib/tasks.js";
 import { openWizard } from "./wizard.js";
 
 const COLUMNS = ["name", "where", "state", "next"];
@@ -233,12 +234,20 @@ function openCleanup(ctx) {
     body.replaceChildren(note(t("cleanup.removing")));
   }
 
+  /** The cleanup's outcome, as prepareUninstall gives it, in a line. */
+  function outcomeNote(outcome) {
+    if (outcome === "done") return note(t("cleanup.done"));
+    if (outcome.failed) return note(t("cleanup.script_failed", { code: outcome.code, dir: ctx.stateDir }), "error");
+    if (outcome === "running") return note(t("cleanup.still_running", { name: REMOVE_TASK }), "warn");
+    return note(t(`cleanup.${outcome}`), "warn");
+  }
+
   async function run() {
     let shown;
     try {
       const outcome = await prepareUninstall(ctx, { confirm, now: new Date(), sleep });
       if (outcome === "cancelled") return;
-      shown = outcome === "done" ? note(t("cleanup.done")) : note(t(`cleanup.${outcome}`), "warn");
+      shown = outcomeNote(outcome);
     } catch (err) {
       shown = note(t("cleanup.failed", { error: errorText(err) }), "error");
     }

@@ -501,7 +501,10 @@ test("the uninstall texts say that kept destinations keep their credentials, in 
 // Measured on DSM 7.2.2: Package Center's uninstall shows the package's note and asks nothing about its data, and the
 // data and the package's user stay, as with `synopkg uninstall`.
 test("the uninstall texts say that uninstalling keeps the data, and where to read how to remove it", () => {
-  const plainly = { en: [/keeps (its|that) data on the NAS/, /README/], it: [/lascia (i suoi|quei) dati sul NAS/, /README/] };
+  const plainly = {
+    en: [/keeps (its|that) data on the NAS/, /README/],
+    it: [/lascia (i suoi|quei) dati sul NAS/, /README/],
+  };
   for (const lang of ["en", "it"]) {
     setLang(lang);
     for (const key of ["cleanup.kept", "cleanup.done"]) {

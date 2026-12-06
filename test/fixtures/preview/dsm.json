@@ -5,6 +5,7 @@
   "SYNO.Core.TaskScheduler.Root set": {"success": true},
   "SYNO.Core.TaskScheduler run": {"success": true},
   "SYNO.Core.TaskScheduler delete": {"success": true},
+  "SYNO.Core.TaskScheduler get_history_status_list": {"success": true, "data": []},
   "SYNO.Core.TaskScheduler list": {"success": true, "data": {"total": 3, "tasks": [
     {"id": 1, "name": "Auto S.M.A.R.T. Test", "owner": "root", "real_owner": "root", "type": "custom", "enable": true,
      "action": "Quick S.M.A.R.T. test", "next_trigger_time": "2026-12-07 00:00", "can_run": true, "can_edit": true,

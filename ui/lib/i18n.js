@@ -22,6 +22,10 @@ export const STRINGS = {
     "engine.install": "Install",
     "engine.installing": "Installing…",
     "engine.timeout": "The engine is still not installed: run the script above as root to see why.",
+    "engine.failed": "The install script stopped with exit code {code}: run the script above as root to see why.",
+    "engine.still_running":
+      "The install script is still running after two minutes: its one-off task «{name}» stays in Task Scheduler, " +
+      "where you can delete it once it has ended. Then reload this page.",
     "password.title": "DSM password",
     "password.why": "A task that runs as root changes only with the password of the administrator logged in to DSM.",
     "password.label": "Password",
@@ -46,6 +50,7 @@ export const STRINGS = {
     "error.timeout": "No answer within 60 seconds: check that the destination can be reached, then retry.",
     "error.in_use": "These plans use it: {plans}. Delete them, or move them to another destination, first.",
     "error.type_changed": "A destination of another type has this name: choose another name.",
+    "error.wrong_password": "Wrong password.",
     "button.save": "Save",
     "button.test": "Test",
     "button.edit": "Edit",
@@ -254,16 +259,22 @@ export const STRINGS = {
     "cleanup.copies": "Root's copies of the plans, its cache and its logs, in {dir}.",
     "cleanup.running": "A backup running now fails.",
     "cleanup.kept":
-      "The plans and the destinations, with their passwords and credentials, stay in the package's data. DSM may " +
-      "ask whether to keep that data when you uninstall the package; it may stay on the NAS either way.",
+      "The plans and the destinations, with their passwords and credentials, stay in the package's data, and " +
+      "uninstalling the package keeps that data on the NAS: the README says how to remove it.",
     "cleanup.remove": "Remove",
     "cleanup.removing": "Removing…",
     "cleanup.done":
-      "You can uninstall the package now. DSM may ask whether to keep its data: the plans and the destinations, " +
-      "with their passwords and credentials, may stay on the NAS either way.",
+      "You can uninstall the package now. Uninstalling keeps its data on the NAS: the plans and the destinations, " +
+      "with their passwords and credentials. The README says how to remove it.",
     "cleanup.timeout":
       "The scheduled tasks are deleted, but the engine is still there after two minutes: press «Prepare for " +
       "uninstall» again.",
+    "cleanup.script_failed":
+      "The scheduled tasks are deleted, but the root task removing {dir} stopped with exit code {code}: remove that " +
+      "folder as root to see why.",
+    "cleanup.still_running":
+      "The scheduled tasks are deleted, but the engine's removal is still running after two minutes: its one-off " +
+      "task «{name}» stays in Task Scheduler, where you can delete it once it has ended.",
     "cleanup.no_password":
       "The scheduled tasks are deleted; the engine stays until you press «Prepare for uninstall» again and give " +
       "the password.",
@@ -291,6 +302,12 @@ export const STRINGS = {
     "engine.installing": "Installazione in corso…",
     "engine.timeout":
       "Il motore non risulta ancora installato: esegui lo script qui sopra come root per vedere perché.",
+    "engine.failed":
+      "Lo script di installazione si è fermato con il codice di uscita {code}: esegui lo script qui sopra come root " +
+      "per vedere perché.",
+    "engine.still_running":
+      "Lo script di installazione è ancora in esecuzione dopo due minuti: la sua attività una tantum «{name}» resta " +
+      "in Utilità di pianificazione, dove puoi eliminarla quando è finita. Poi ricarica questa pagina.",
     "password.title": "Password di DSM",
     "password.why":
       "Un'attività che gira come root cambia solo con la password dell'amministratore che ha fatto l'accesso a DSM.",
@@ -317,6 +334,7 @@ export const STRINGS = {
     "error.timeout": "Nessuna risposta entro 60 secondi: controlla che la destinazione sia raggiungibile, poi riprova.",
     "error.in_use": "La usano questi piani: {plans}. Prima eliminali o spostali su un'altra destinazione.",
     "error.type_changed": "Questo nome è già di una destinazione di un altro tipo: scegline un altro.",
+    "error.wrong_password": "Password errata.",
     "button.save": "Salva",
     "button.test": "Prova",
     "button.edit": "Modifica",
@@ -530,16 +548,22 @@ export const STRINGS = {
     "cleanup.copies": "Le copie dei piani che tiene root, la sua cache e i suoi log, in {dir}.",
     "cleanup.running": "Un backup in corso non riesce.",
     "cleanup.kept":
-      "I piani e le destinazioni, con le loro password e credenziali, restano nei dati del pacchetto. Quando lo " +
-      "disinstalli DSM può chiedere se tenere quei dati; possono restare sul NAS in ogni caso.",
+      "I piani e le destinazioni, con le loro password e credenziali, restano nei dati del pacchetto, e la " +
+      "disinstallazione lascia quei dati sul NAS: il README spiega come rimuoverli.",
     "cleanup.remove": "Rimuovi",
     "cleanup.removing": "Rimozione in corso…",
     "cleanup.done":
-      "Ora puoi disinstallare il pacchetto. DSM può chiedere se tenerne i dati: i piani e le destinazioni, con le " +
-      "loro password e credenziali, possono restare sul NAS in ogni caso.",
+      "Ora puoi disinstallare il pacchetto. La disinstallazione lascia i suoi dati sul NAS: i piani e le " +
+      "destinazioni, con le loro password e credenziali. Il README spiega come rimuoverli.",
     "cleanup.timeout":
       "Le attività pianificate sono eliminate, ma dopo due minuti il motore è ancora lì: premi di nuovo " +
       "«Prepara la disinstallazione».",
+    "cleanup.script_failed":
+      "Le attività pianificate sono eliminate, ma l'attività di root che rimuove {dir} si è fermata con il codice di " +
+      "uscita {code}: rimuovi quella cartella come root per vedere perché.",
+    "cleanup.still_running":
+      "Le attività pianificate sono eliminate, ma la rimozione del motore è ancora in esecuzione dopo due minuti: la " +
+      "sua attività una tantum «{name}» resta in Utilità di pianificazione, dove puoi eliminarla quando è finita.",
     "cleanup.no_password":
       "Le attività pianificate sono eliminate; il motore resta finché non premi di nuovo «Prepara la " +
       "disinstallazione» e dai la password.",

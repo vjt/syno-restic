@@ -9,12 +9,12 @@ import { h, errorText, sleep } from "./lib/dom.js";
 import { t, setLang, pickLang } from "./lib/i18n.js";
 import { runOnce } from "./lib/approve.js";
 import { engineState, installScript, isCurrent } from "./lib/engine.js";
+import { INSTALL_TASK } from "./lib/tasks.js";
 import { mountDestinations } from "./views/destinations.js";
 import { mountMaintenance, mountPlans } from "./views/plans.js";
 
 const RELEASES = "https://github.com/vjt/syno-restic/releases";
 const PROGRAMS = ["syno-restic", "restic", "rclone"];
-const INSTALL_TASK = "syno-restic: install the engine";
 // [section id, mount(el, ctx)]: mount draws the section from scratch, on start and on every refresh. What a view
 // reads from the API it reads itself, after mount returns, and shows its own failures.
 const VIEWS = [
@@ -91,7 +91,8 @@ function renderBanner(ctx) {
 
 /**
  * What gets installed and the script that installs it, then a one-off root task running that script until the
- * API's status shows the package's digests. On a timeout the script stays on screen.
+ * API's status shows the package's digests. When the script fails, or on a timeout, the script stays on screen; a
+ * run still going at the timeout leaves its task in Task Scheduler, and the dialog says so.
  */
 function openEngineDialog(ctx) {
   const { engine, stateDir } = ctx;
@@ -148,9 +149,21 @@ function openEngineDialog(ctx) {
         now: new Date(),
         sleep,
       });
+      // The script stays on screen when it did not install the engine: the admin may run it by hand.
+      if (outcome.failed) {
+        details.open = true;
+        message.classList.add("error");
+        message.textContent = t("engine.failed", { code: outcome.code });
+        return;
+      }
       if (outcome === "timeout") {
         details.open = true;
         message.textContent = t("engine.timeout");
+        return;
+      }
+      if (outcome === "running") {
+        details.open = true;
+        message.textContent = t("engine.still_running", { name: INSTALL_TASK });
         return;
       }
       dialog.close();

@@ -5,9 +5,8 @@
 import { approve, runOnce } from "./approve.js";
 import { engineState, removeScript } from "./engine.js";
 import { fromTask } from "./schedule.js";
-import { findTask, matchPlans, parseCommand, readPlanTasks } from "./tasks.js";
+import { REMOVE_TASK, findTask, matchPlans, parseCommand, readPlanTasks } from "./tasks.js";
 
-const REMOVE_TASK = "syno-restic: remove the engine";
 // What a row offers, by its state: [action, its button's text].
 const ACTIONS = {
   approved: [
@@ -129,10 +128,12 @@ export async function deletePlan({ api, dsm }, id, confirm) {
 /**
  * The cleanup before uninstalling: `confirm(tasks)` is handed the tasks that would go ("cancelled" if it says no:
  * only Task Scheduler was read); then each is deleted, and a one-off root task runs removeScript until status shows
- * no engine. The outcome: "done", "timeout" (the state dir still there), or "no_password" (the tasks gone, the
- * password not given, the engine still there). A failed call throws; what was deleted before it stays deleted.
+ * no engine. The outcome: "done"; "no_password" (the tasks gone, the password not given, the engine still there);
+ * else runOnce's: `{failed: true, code}` (the script stopped with that exit code), "timeout" (the state dir still
+ * there), "running" (the one-off task left in Task Scheduler, its run still going). A failed call throws; what was
+ * deleted before it stays deleted. `sleep` and `clock` as runOnce's.
  */
-export async function prepareUninstall(ctx, { confirm, now, sleep }) {
+export async function prepareUninstall(ctx, { confirm, now, sleep, clock }) {
   const { api, dsm, engine, askPassword } = ctx;
   // Built first: a state dir that cannot be removed fails before anything is read or deleted.
   const script = removeScript(ctx.stateDir);
@@ -147,6 +148,7 @@ export async function prepareUninstall(ctx, { confirm, now, sleep }) {
     done: async () => engineState(engine, await api.call("status")) === "missing",
     now,
     sleep,
+    clock,
   });
   return outcome === "cancelled" ? "no_password" : outcome;
 }

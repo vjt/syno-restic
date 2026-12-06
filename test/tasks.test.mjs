@@ -40,7 +40,11 @@ test("every task name the app writes passes DSM's own editor", () => {
   assert.equal(tasks.REMOVE_TASK, "syno-restic remove the engine");
   const ids = ["a", "0", "-", "docs", "0123456789-abcdefghij-klmnopqrst"];
   assert.equal(ids.at(-1).length, 32);
-  const names = [...ids.map((id) => taskName({ id, name: "Documents: 2026 è" })), tasks.INSTALL_TASK, tasks.REMOVE_TASK];
+  const names = [
+    ...ids.map((id) => taskName({ id, name: "Documents: 2026 è" })),
+    tasks.INSTALL_TASK,
+    tasks.REMOVE_TASK,
+  ];
   for (const name of names) assert.match(name, SCHEDULERTASKNAME);
   // The names 0.2.1 wrote: DSM's editor refused to save any change to those tasks.
   assert.doesNotMatch("syno-restic: Documents", SCHEDULERTASKNAME);

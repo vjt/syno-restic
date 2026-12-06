@@ -1,16 +1,22 @@
 // DSM's own Web API, called from the page in the administrator's DSM session. Shapes: docs/dsm-api.md.
 
-/** A DSM error; `code` is DSM's error code, 0 when no usable DSM reply arrived. */
+/**
+ * A DSM error; `code` is DSM's error code, 0 when no usable DSM reply arrived. `key` names what the code means where
+ * one call's code has a text of its own (`error.<key>`); DSM's codes are not unique across its APIs.
+ */
 export class DsmError extends Error {
-  constructor(code, message = `DSM error ${code}`) {
+  constructor(code, message = `DSM error ${code}`, key = "") {
     super(message);
     this.name = "DsmError";
     this.code = code;
+    this.key = key;
   }
 }
 
 // No permission, session timed out, session ended by another login, no token: a fresh SynoToken may cure them.
 const SESSION_CODES = new Set([105, 106, 107, 119]);
+// PasswordConfirm's reply to a password that is not the admin's (DSM 7.2.2).
+const WRONG_PASSWORD = 3121;
 
 const TASKS = "SYNO.Core.TaskScheduler";
 const ROOT_TASKS = "SYNO.Core.TaskScheduler.Root";
@@ -91,8 +97,17 @@ export function createDsm({ fetch }) {
     token: () => synoToken,
     call,
 
+    /** DSM's confirmation token for `password`; a wrong password is DsmError 3121 with key "wrong_password". */
     async confirmPassword(password) {
-      const data = await call("SYNO.Core.User.PasswordConfirm", "auth", 2, { password });
+      let data;
+      try {
+        data = await call("SYNO.Core.User.PasswordConfirm", "auth", 2, { password });
+      } catch (err) {
+        if (err instanceof DsmError && err.code === WRONG_PASSWORD) {
+          throw new DsmError(err.code, "wrong password", "wrong_password");
+        }
+        throw err;
+      }
       return data.SynoConfirmPWToken;
     },
 
@@ -145,6 +160,22 @@ export function createDsm({ fetch }) {
 
     async deleteTask(id) {
       await call(TASKS, "delete", 2, { tasks: [{ id, real_owner: "root" }] });
+    },
+
+    /**
+     * The runs Task Scheduler recorded for task `id`, newest first: `timestamp` tells one from another, `ended` once
+     * the run stopped, then `exitCode`, and `signalled` when a signal stopped it. A task that never ran, or no such
+     * task, has none; a new task may list the runs of a deleted one that had its id.
+     */
+    async taskHistory(id) {
+      const runs = await call(TASKS, "get_history_status_list", 1, { id });
+      if (!Array.isArray(runs)) throw new DsmError(0, "Task Scheduler's history of a task is not a list");
+      return runs.map((run) => ({
+        timestamp: run.timestamp,
+        ended: run.exit_type !== "running" && Boolean(run.stop_time),
+        exitCode: run.exit_code,
+        signalled: run.exit_type === "by_signal",
+      }));
     },
 
     /** Shared folders: `path` is where the share lives (`/volume1/docs`). */

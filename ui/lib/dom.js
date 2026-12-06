@@ -58,11 +58,12 @@ export function saveFile(container, filename, text) {
 
 /**
  * What to tell the admin about a failed call: «session expired» once DSM's session is gone (Review Focus 1), the
- * text of a known error key, else the code, the key and the detail.
+ * text of a known error key (the API's, or the one a DSM call gave its code), else the code, the key and the detail.
  */
 export function errorText(err) {
   const known = err instanceof ApiError || err instanceof DsmError;
   if (known && SESSION_GONE.has(err.code)) return t("session_expired");
+  if (err instanceof DsmError && err.key) return t(`error.${err.key}`);
   if (!known || err.code === 0) return err?.message ?? String(err);
   if (err instanceof ApiError && KEYED.has(err.key)) {
     return t(`error.${err.key}`, { detail: err.detail, plans: err.detail.split(",").join(", ") });

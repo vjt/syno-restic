@@ -1,4 +1,4 @@
-// A plan's scheduled task: its name, its command, and which plan a root task runs. [pin] The command carries the
+// The root tasks: their names, a plan's command, and which plan a root task runs. [pin] The command carries the
 // digest of the bundle the admin approved; root imports the staged bundle only when its bytes hash to it.
 
 const STATE_DIR = /^\/volume[0-9]+\/@syno-restic$/;
@@ -7,8 +7,13 @@ const SHA256 = /^[0-9a-f]{64}$/;
 const COMMAND =
   /^\/volume[0-9]+\/@syno-restic\/bin\/syno-restic run backup ([a-z0-9-]{1,32})( --sha256 ([0-9a-f]{64}))?$/;
 
+// Task names stay within what DSM's own Task Scheduler editor accepts (ASCII letters, digits, `_ . -` and inner
+// spaces: no colon), or the admin could not save any change to the task there. Hence the plan's id, never its name.
+export const INSTALL_TASK = "syno-restic install the engine";
+export const REMOVE_TASK = "syno-restic remove the engine";
+
 export function taskName(plan) {
-  return `syno-restic: ${plan.name}`;
+  return `syno-restic ${plan.id}`;
 }
 
 /** The task's command; throws unless each value matches its pattern, since it is what root runs. */

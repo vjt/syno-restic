@@ -30,22 +30,45 @@ export async function approve({ dsm, stateDir, plan, task, schedule, notify, ask
 }
 
 /**
- * Runs `script` once as root: a disabled task with no mail, run, `done()` asked every 2 s for up to `timeoutMs`,
- * and the task deleted whatever happens. "cancelled" when `askPassword()` gives null: nothing is called.
+ * Runs `script` once as root: a disabled task with no mail, run, and followed in Task Scheduler's history every 2 s
+ * until its run ends, then `done()` asked every 2 s until true, for up to `timeoutMs` on `clock` (milliseconds).
+ * The outcome: "done"; `{failed: true, code}` as soon as the run ends with a non-zero exit code or by a signal;
+ * "timeout"; "running" when the run still goes at the timeout; "cancelled" when `askPassword()` gives null, nothing
+ * called. The task is deleted whatever happens, except while its run goes: deleting it would kill the script.
  */
-export async function runOnce({ dsm, name, script, askPassword, done, now, sleep, timeoutMs = 120000 }) {
+export async function runOnce({
+  dsm,
+  name,
+  script,
+  askPassword,
+  done,
+  now,
+  sleep,
+  clock = Date.now,
+  timeoutMs = 120000,
+}) {
   const spec = { name, enable: false, schedule: idleSchedule(now), script, notify: NO_MAIL };
   const password = await askPassword();
   if (password == null) return "cancelled";
   const id = await dsm.createTask(spec, await dsm.confirmPassword(password));
+  let running = false;
   try {
+    // Ids are reused, and a new task may list a deleted one's runs: those listed before the run are not its own.
+    const before = new Set((await dsm.taskHistory(id)).map((run) => run.timestamp));
     await dsm.runTask(id);
-    for (let waited = 0; waited < timeoutMs; waited += POLL_MS) {
+    const deadline = clock() + timeoutMs;
+    let run; // the newest run not listed before, as last read
+    while (clock() < deadline) {
       await sleep(POLL_MS);
-      if (await done()) return "done";
+      if (!run?.ended) {
+        run = (await dsm.taskHistory(id)).find((each) => !before.has(each.timestamp));
+        if (run?.ended && (run.signalled || run.exitCode !== 0)) return { failed: true, code: run.exitCode };
+      }
+      if (run?.ended && (await done())) return "done";
     }
-    return "timeout";
+    running = run !== undefined && !run.ended;
+    return running ? "running" : "timeout";
   } finally {
-    await dsm.deleteTask(id);
+    if (!running) await dsm.deleteTask(id);
   }
 }

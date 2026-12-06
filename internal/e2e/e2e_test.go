@@ -31,6 +31,7 @@ import (
 const (
 	planID   = "e2e"
 	source   = "/volume1/e2e/data"
+	source2  = "/volume1/e2e/more"
 	password = "correct horse battery staple"
 )
 
@@ -286,7 +287,7 @@ func TestEndToEnd(t *testing.T) {
 		"retention": map[string]int{"daily": 7}, "upload_limit_kib": 0, "prune_max_repack": "",
 		"dsm_config": false, "postgres": false, "check_subset": "",
 	}
-	var d1, d2 string
+	var d1, d2, d3 string
 
 	// Each step builds on the ones before it: the first failure ends the test.
 	step := func(name string, f func(t *testing.T)) {
@@ -386,6 +387,22 @@ func TestEndToEnd(t *testing.T) {
 		}
 	})
 
+	step("a changed source list keeps the parent snapshot", func(t *testing.T) {
+		plan["sources"] = []string{source, source2}
+		var r struct {
+			SHA256 string `json:"sha256"`
+		}
+		call(t, s, "plans.save", map[string]any{"create": false, "plan": plan, "destination": "", "path": "",
+			"password": ""}, &r)
+		d3 = r.SHA256
+		backup(t, root, staged, d3, 0)
+		recs := records(t, root)
+		sum := recs[len(recs)-1].Summary
+		if sum == nil || sum.FilesNew != 1 || sum.FilesUnmodified != 2 {
+			t.Fatalf("newest run summary %+v, want files_new 1 and files_unmodified 2: no parent snapshot", sum)
+		}
+	})
+
 	step("a staged file that is not the approved one is refused", func(t *testing.T) {
 		f, err := os.OpenFile(filepath.Join(staged, planID+".json"), os.O_WRONLY|os.O_APPEND, 0)
 		if err != nil {
@@ -399,7 +416,7 @@ func TestEndToEnd(t *testing.T) {
 		}
 		bundle := filepath.Join(root, "etc", planID, "bundle.json")
 		sudo(t, "rm", bundle)
-		backup(t, root, staged, d2, 2)
+		backup(t, root, staged, d3, 2)
 		if exec.Command("sudo", "-n", "test", "-e", bundle).Run() == nil {
 			t.Fatal("the refused bundle was installed")
 		}

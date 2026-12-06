@@ -38,7 +38,7 @@ jobs:
       - run: tools/fetch-bins.sh amd64 "$RUNNER_TEMP/bins"
       - run: CGO_ENABLED=0 go build -o "$RUNNER_TEMP/syno-restic" ./cmd/syno-restic
       - run: tools/e2e-sshd.sh "$RUNNER_TEMP/sshd"
-      - run: sudo sh -c 'mkdir -p /volume1/e2e/data/docs && echo one > /volume1/e2e/data/docs/one.txt && echo two > /volume1/e2e/data/two.txt'
+      - run: sudo sh -c 'mkdir -p /volume1/e2e/data/docs && echo one > /volume1/e2e/data/docs/one.txt && echo two > /volume1/e2e/data/two.txt && mkdir -p /volume1/e2e/more && echo three > /volume1/e2e/more/three.txt'
       - run: go test -tags e2e -count=1 -v -timeout 10m ./internal/e2e/
         env:
           E2E_BINS: ${{ runner.temp }}/bins

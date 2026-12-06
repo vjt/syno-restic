@@ -49,7 +49,8 @@ installed on), makes them root's, checks each copy against the digest shown (`sh
 in. If the script fails, the page says so with its exit code as soon as Task Scheduler records the end of the run;
 if the engine is still not installed after two minutes, it says that. Either way it keeps the script on screen: run
 it as root over SSH to see why. A script still running after two minutes keeps its task in Task Scheduler, since
-deleting the task would stop the script: delete it there once it has ended.
+deleting the task would stop the script: delete it there once it has ended. While that task is there, the page
+refuses to install or remove the engine again.
 
 Until the engine is current, no plan can be created, saved or approved. After an upgrade the scheduled backups keep
 running the previous engine until you approve the new one. The page loads the new version's files on its own:

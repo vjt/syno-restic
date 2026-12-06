@@ -91,81 +91,108 @@ test("a wrong password at Save reads with one period", () => {
   setLang("en");
 });
 
-// keepOpenWhileBusy on a stand-in <dialog>: an EventTarget that counts showModal() and is open or closed.
+// keepOpenWhileBusy on a stand-in <dialog>: an EventTarget, open or closed, that counts showModal() and, as the
+// browser does, queues `close` once it closes: deliver() dispatches the queued events.
 function fakeDialog() {
   const dialog = new EventTarget();
+  const queued = [];
   dialog.open = true;
   dialog.reopened = 0;
   dialog.showModal = () => {
     dialog.open = true;
     dialog.reopened += 1;
   };
-  // What the browser does on Escape: `cancel`, and unless it was prevented, the dialog closes and `close` follows.
+  dialog.close = () => {
+    if (!dialog.open) return;
+    dialog.open = false;
+    queued.push(new Event("close"));
+  };
+  // Escape: `cancel` at once, and unless it was prevented the dialog closes.
   dialog.escape = ({ cancelable }) => {
     const cancel = new Event("cancel", { cancelable });
     dialog.dispatchEvent(cancel);
-    if (!cancel.defaultPrevented) dialog.open = false;
+    if (!cancel.defaultPrevented) dialog.close();
     return cancel;
   };
-  dialog.closed = () => {
-    dialog.open = false;
-    dialog.dispatchEvent(new Event("close"));
+  dialog.deliver = () => {
+    for (const event of queued.splice(0)) dialog.dispatchEvent(event);
   };
   return dialog;
 }
 
+// A dialog kept open while `state.busy`; `state.removed` counts onClose; `close` is the view's own close.
 function held(busy) {
   const dialog = fakeDialog();
-  const state = { busy, closes: 0 };
-  dom.keepOpenWhileBusy(dialog, () => state.busy, () => (state.closes += 1));
-  return { dialog, state };
+  const state = { busy, removed: 0 };
+  const close = dom.keepOpenWhileBusy(dialog, () => state.busy, () => (state.removed += 1));
+  return { dialog, state, close };
 }
 
 test("keepOpenWhileBusy: not busy, Escape closes the dialog and onClose runs", () => {
   const { dialog, state } = held(false);
   assert.equal(dialog.escape({ cancelable: true }).defaultPrevented, false);
-  dialog.closed();
-  assert.deepEqual([state.closes, dialog.reopened], [1, 0]);
+  dialog.deliver();
+  assert.deepEqual([dialog.open, state.removed, dialog.reopened], [false, 1, 0]);
 });
 
 test("keepOpenWhileBusy: busy, an Escape that can be refused is", () => {
   const { dialog, state } = held(true);
   assert.equal(dialog.escape({ cancelable: true }).defaultPrevented, true);
-  assert.equal(dialog.open, true);
-  assert.deepEqual([state.closes, dialog.reopened], [0, 0]);
+  dialog.deliver();
+  assert.deepEqual([dialog.open, state.removed, dialog.reopened], [true, 0, 0]);
 });
 
 // Chrome, measured: a second Escape without user activation is a `cancel` that cannot be prevented, then `close`.
-test("keepOpenWhileBusy: busy, a close that happens anyway opens the dialog again, onClose not run", () => {
+test("keepOpenWhileBusy: busy, a close the view did not start opens the dialog again, onClose not run", () => {
   const { dialog, state } = held(true);
   dialog.escape({ cancelable: false });
-  dialog.closed();
-  assert.deepEqual([dialog.open, dialog.reopened, state.closes], [true, 1, 0]);
-  // Once the work is over, the dialog closes as usual.
+  dialog.deliver();
+  assert.deepEqual([dialog.open, dialog.reopened, state.removed], [true, 1, 0]);
+  // Once the work is over, Escape closes it as usual.
   state.busy = false;
   dialog.escape({ cancelable: true });
-  dialog.closed();
-  assert.deepEqual([dialog.reopened, state.closes], [1, 1]);
+  dialog.deliver();
+  assert.deepEqual([dialog.open, dialog.reopened, state.removed], [false, 1, 1]);
 });
 
 test("keepOpenWhileBusy: forced closed while busy, opened again even if the work ended before `close` came", () => {
   const { dialog, state } = held(true);
   dialog.escape({ cancelable: false });
   state.busy = false;
-  dialog.closed();
-  assert.deepEqual([dialog.open, dialog.reopened, state.closes], [true, 1, 0]);
+  dialog.deliver();
+  assert.deepEqual([dialog.open, dialog.reopened, state.removed], [true, 1, 0]);
+});
+
+test("keepOpenWhileBusy: busy, a close with no Escape before it opens the dialog again too", () => {
+  const { dialog, state } = held(true);
+  dialog.close();
+  dialog.deliver();
+  assert.deepEqual([dialog.open, dialog.reopened, state.removed], [true, 1, 0]);
+});
+
+// The install dialog closes itself on success while still busy (Task 18: it came back open after every install).
+test("keepOpenWhileBusy: the view's own close goes through while busy", () => {
+  const { dialog, state, close } = held(true);
+  close();
+  dialog.deliver();
+  assert.deepEqual([dialog.open, dialog.reopened, state.removed], [false, 0, 1]);
+});
+
+// The wizard: Escape twice while saving, and the save's reply lands before the forced close's `close` event.
+test("keepOpenWhileBusy: a forced close, then the view's own close before `close` came: the dialog goes", () => {
+  const { dialog, state, close } = held(true);
+  dialog.escape({ cancelable: false });
+  state.busy = false;
+  close();
+  dialog.deliver();
+  assert.deepEqual([dialog.open, dialog.reopened, state.removed], [false, 0, 1]);
 });
 
 test("keepOpenWhileBusy: a refused Escape leaves no mark: the next close, once not busy, closes", () => {
   const { dialog, state } = held(true);
   dialog.escape({ cancelable: true });
   state.busy = false;
-  dialog.closed();
-  assert.deepEqual([dialog.reopened, state.closes], [0, 1]);
-});
-
-test("keepOpenWhileBusy: busy, a close with no Escape before it opens the dialog again too", () => {
-  const { dialog, state } = held(true);
-  dialog.closed();
-  assert.deepEqual([dialog.open, dialog.reopened, state.closes], [true, 1, 0]);
+  dialog.escape({ cancelable: true });
+  dialog.deliver();
+  assert.deepEqual([dialog.reopened, state.removed], [0, 1]);
 });

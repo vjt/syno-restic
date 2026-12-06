@@ -1,6 +1,8 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import * as engineJs from "../ui/lib/engine.js";
 import { isCurrent, engineState, installScript, removeScript } from "../ui/lib/engine.js";
+import { INSTALL_TASK, REMOVE_TASK } from "../ui/lib/tasks.js";
 
 const A = "a".repeat(64);
 const B = "b".repeat(64);
@@ -109,5 +111,83 @@ test("removeScript: the same three first lines, then the state dir removed", () 
 test("removeScript refuses a state dir that is not /volumeN/@syno-restic", () => {
   for (const dir of ["/volume1", "/", "/volume1/@syno-restic; reboot", "/volume1/@syno-restic/.."]) {
     assert.throws(() => removeScript(dir), Error, JSON.stringify(dir));
+  }
+});
+
+// installEngine with a ctx whose DSM and API record each call in `trace`: Task Scheduler lists `listed`; the one-off
+// task's history has no run before it runs, then one that ended with 0; status shows the package's engine.
+function installCtx(listed) {
+  const trace = [];
+  let reads = 0;
+  const replies = {
+    planTasks: listed,
+    confirmPassword: "CONFIRM",
+    createTask: 42,
+    taskHistory: () => (reads++ === 0 ? [] : [{ timestamp: "1796557331", ended: true, exitCode: 0, signalled: false }]),
+    status: status(engine.files),
+  };
+  const answer = async (name, ...args) => {
+    trace.push([name, ...args]);
+    const reply = replies[name];
+    return typeof reply === "function" ? reply(...args) : reply;
+  };
+  const dsm = {};
+  for (const name of ["planTasks", "confirmPassword", "createTask", "runTask", "deleteTask", "taskHistory"]) {
+    dsm[name] = (...args) => answer(name, ...args);
+  }
+  const ctx = {
+    api: { call: (method) => answer(method) },
+    dsm,
+    engine,
+    stateDir: "/volume1/@syno-restic",
+    askPassword: () => answer("askPassword").then(() => "pw"),
+  };
+  return { ctx, trace };
+}
+
+function fakeTime() {
+  let time = 0;
+  return { sleep: async (ms) => void (time += ms), clock: () => time, now: new Date(2026, 11, 6, 12, 0) };
+}
+
+const planTask = {
+  id: 6,
+  name: "syno-restic docs",
+  enable: true,
+  nextRun: "2026-12-07 03:00",
+  script: `/volume1/@syno-restic/bin/syno-restic run backup docs --sha256 ${A}`,
+};
+
+test("installEngine: Task Scheduler read first, then a one-off task runs the install script until status agrees", async () => {
+  const { ctx, trace } = installCtx([planTask]);
+  assert.equal(await engineJs.installEngine(ctx, fakeTime()), "done");
+  assert.deepEqual(
+    trace.map(([name]) => name),
+    [
+      "planTasks",
+      "askPassword",
+      "confirmPassword",
+      "createTask",
+      "taskHistory",
+      "runTask",
+      "taskHistory",
+      "status",
+      "deleteTask",
+    ],
+  );
+  const [, spec] = trace.find(([name]) => name === "createTask");
+  assert.equal(spec.name, INSTALL_TASK);
+  assert.equal(spec.script, INSTALL);
+  assert.equal(spec.enable, false);
+});
+
+// The one-off task stays in Task Scheduler while its run goes on (runOnce's "running"): a second script would race
+// it over bin.new and bin, or remove what it installs.
+test("installEngine: a one-off task of ours still in Task Scheduler: refused, naming it, before the password", async () => {
+  for (const name of [INSTALL_TASK, REMOVE_TASK]) {
+    const oneOff = { id: 9, name, enable: false, nextRun: "2026-12-07 00:00", script: "#!/bin/sh set -eu" };
+    const { ctx, trace } = installCtx([planTask, oneOff]);
+    assert.deepEqual(await engineJs.installEngine(ctx, fakeTime()), { blocked: name });
+    assert.deepEqual(trace, [["planTasks"]]);
   }
 });

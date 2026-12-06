@@ -86,4 +86,6 @@ test("index.html loads the loader and nothing else of the package's files", () =
   const refs = [...html.matchAll(/\b(?:src|href)="([^"]*)"/g)].map((m) => m[1]);
   assert.deepEqual(refs, ["loader.js"]);
   assert.match(html, /<script type="module" src="loader\.js"><\/script>/);
+  // A browser may keep a cached index.html across upgrades, as it may loader.js: it says so for whoever edits it.
+  assert.match(html, /^<!doctype html>\n<!--[^]*same in every release[^]*-->\n/);
 });

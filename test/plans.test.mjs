@@ -14,7 +14,7 @@ import {
 } from "../ui/lib/plans.js";
 import { idleSchedule } from "../ui/lib/schedule.js";
 import { removeScript } from "../ui/lib/engine.js";
-import { matchPlans } from "../ui/lib/tasks.js";
+import { INSTALL_TASK, REMOVE_TASK, matchPlans } from "../ui/lib/tasks.js";
 import { createDsm, DsmError } from "../ui/lib/dsm.js";
 import { STRINGS, setLang, t } from "../ui/lib/i18n.js";
 import { fakeFetch } from "./fake-fetch.mjs";
@@ -465,11 +465,23 @@ test("a script that failed or still runs has texts of its own, apart from the ti
       assert.match(t(key, vars), /\b3\b/, `${lang} ${key}`);
       assert.notEqual(t(key, vars), t(key.replace(/\..*/, ".timeout")), `${lang} ${key}`);
     }
-    for (const key of ["engine.still_running", "cleanup.still_running"]) {
+    for (const key of ["engine.still_running", "cleanup.still_running", "engine.blocked", "cleanup.blocked"]) {
       assert.ok(t(key, vars).includes("«syno-restic remove the engine»"), `${lang} ${key}`);
     }
   }
   setLang("en");
+});
+
+test("prepareUninstall: a one-off task of ours still in Task Scheduler: refused before anything, naming it", async () => {
+  for (const name of [INSTALL_TASK, REMOVE_TASK]) {
+    const oneOff = { id: 9, name, enable: false, nextRun: "2026-12-07 00:00", script: "#!/bin/sh set -eu" };
+    const { ctx, trace } = fakeCtx({ replies: { planTasks: [...listed, oneOff] } });
+    let asked = false;
+    const confirm = async () => (asked = true);
+    assert.deepEqual(await prepareUninstall(ctx, { confirm, now, ...fakeTime() }), { blocked: name });
+    assert.equal(asked, false);
+    assert.deepEqual(trace, [["planTasks"]]);
+  }
 });
 
 test("prepareUninstall: a task that cannot be deleted stops it before the engine", async () => {

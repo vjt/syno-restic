@@ -385,12 +385,15 @@ password file's content as `password`, and the plan's section of `rclone.conf` a
 the table above. A milestone 1 repository that is a local path or an `sftp:` URL cannot go in a bundle. Once a run
 has worked with the bundle, delete the three old files.
 
-Snapshots made before the plan existed (a milestone 1 config, or a restic script of your own) can be adopted: run
-once, as root, before the plan's first run and with nothing else using the repository, `restic tag --add plan:<id>
---host <host>` with the plan's repository, password and rclone config (for a plan `docs` on the host `nas`: `--add
-plan:docs --host nas`). restic takes an exclusive lock and rewrites those snapshots: their IDs change, and each
-keeps the old one as `original`. The plan's runs then take their parent from them, so the first run reads only what
-changed, and retention applies to them too.
+Milestone 1 tagged its backups `plan:<id>`: they are already the plan's. Snapshots taken by a restic script of your
+own can be adopted, so that the plan's first run reads only what changed. Once, as root, before the plan's first
+run and with nothing else using the repository, with the plan's repository, password and rclone config: list them
+with `restic snapshots --host <host>`, then tag only the snapshots of the data the plan backs up, by ID: `restic
+tag --set plan:<id> <snapshot>…` (for a plan `docs`: `--set plan:docs 1a2b3c4d 5e6f7a8b`). Every snapshot you tag
+becomes the plan's: its runs take their parent from the newest one, and its retention thins and prunes them like
+its own runs (`--set` replaces the tags they had; a snapshot with another tag as well would be a retention group of
+its own). restic takes an exclusive lock and stores each tagged snapshot again under a new ID; `restic snapshots
+--json` shows its first ID as `original`.
 
 ## Development
 

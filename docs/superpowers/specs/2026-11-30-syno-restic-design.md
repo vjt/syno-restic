@@ -89,7 +89,8 @@ SFTP, and lets the community add the rest.
 - The interface — static HTML, CSS and JavaScript modules, no build step (as in dsmagnet), served by DSM from
   `/webman/3rdparty/syno-restic/`, listed in DSM's main menu for administrators. English and Italian.
 - Task Scheduler tasks — user-defined scripts owned by root, one per backup plan, plus short-lived ones for
-  restores. Named `syno-restic: <plan name>` so the user can tell them apart in Task Scheduler.
+  restores. Named `syno-restic <plan id>` so the user can tell them apart in Task Scheduler (the id, not the
+  plan's name: DSM's own task editor refuses a colon, and anything but ASCII letters, digits, `_ . -` and spaces).
 
 ### Where things live
 
@@ -196,7 +197,7 @@ the overview combines Task Scheduler's history (`get_history_status_list`) with 
   package user: they only read the repository.
 - Download a single file: the backend streams `restic dump`.
 - Restore files or folders: the interface writes a job (snapshot, paths, target: the original location or
-  another folder, what to do with existing files), creates a one-off root task `syno-restic: restore <id>`,
+  another folder, what to do with existing files), creates a one-off root task `syno-restic restore <id>`,
   runs it, follows its progress, and deletes the task when it ends.
 
 ### Overview
@@ -425,8 +426,10 @@ override the sections above, «What the spike changes» included, where they dis
    root from its own path: task commands carry no `--root`.
 7. **Engine approval**: `build-spk.sh` writes the binaries' digests into `ui/engine.json`; the page shows them, the
    releases link and a script using only DSM's own tools (copy into a root-owned `bin.new`, `sha256sum -c` on the
-   copy, rename), asks the password, runs the script as a one-off disabled root task and deletes the task whatever
-   happens. The digests are as trustworthy as the page.
+   copy, rename), asks the password, runs the script as a one-off disabled root task and follows its run in Task
+   Scheduler's history: a non-zero exit is reported at once with its code. The task is deleted whatever happens,
+   except while its run still goes at the two-minute timeout: deleting a task kills its running script. The digests
+   are as trustworthy as the page.
 8. **The API gate does not lean on DSM's CSRF setting**: 105 unless the request is a `POST` with `Content-Type:
    application/json` and a non-empty `X-SYNO-TOKEN` (which a cross-site page cannot send without a preflight),
    then `authenticate.cgi`, then `/etc/group`. Local administrators only, no login form of ours.
@@ -446,9 +449,9 @@ override the sections above, «What the spike changes» included, where they dis
     that removes the state dir. A deleted plan's approved copy stays there until then, readable by root only.
     Replaces «Uninstall»'s «a leftover task whose binary is gone fails»: the engine lives outside the package, so a
     task left behind keeps running root's copy of its plan after an uninstall, as root, with the plan's credentials.
-    Only a task approved and not run since fails (exit 2): root has no copy of the version it names. What DSM's
-    uninstall dialog asks is not measured yet; `synopkg uninstall` keeps the package's data and user (Milestone 2
-    measurements).
+    Only a task approved and not run since fails (exit 2): root has no copy of the version it names. Package
+    Center's uninstall shows the package's note as its only step and asks nothing about the data; like `synopkg
+    uninstall`, it keeps the package's data and user (Milestone 2 measurements).
 
 ### Where things live (milestone 2)
 

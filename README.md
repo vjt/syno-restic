@@ -46,8 +46,10 @@ dialog with:
 The page then creates a one-off root task with the script, runs it, and deletes it when it is done. The script
 copies the three programs from the package into `/volumeN/@syno-restic/bin` (`/volumeN`: the volume the package is
 installed on), makes them root's, checks each copy against the digest shown (`sha256sum -c`), and only then swaps it
-in. If the engine is still not installed after two minutes, the page says so and keeps the script on screen: run it
-as root over SSH to see why.
+in. If the script fails, the page says so with its exit code as soon as Task Scheduler records the end of the run;
+if the engine is still not installed after two minutes, it says that. Either way it keeps the script on screen: run
+it as root over SSH to see why. A script still running after two minutes keeps its task in Task Scheduler, since
+deleting the task would stop the script: delete it there once it has ended.
 
 Until the engine is current, no plan can be created, saved or approved. After an upgrade the scheduled backups keep
 running the previous engine until you approve the new one.
@@ -108,7 +110,8 @@ Under **Plans**, **New plan** opens a wizard of five steps:
    DSM sends that mail with the email settings of Control Panel → Notification.
 
 **Save** writes the plan and asks your DSM password: with it the page creates the plan's task in Task Scheduler,
-`syno-restic: <name>`, run as root, whose command is
+`syno-restic <id>` (the ID, not the name: DSM's own task editor refuses a colon and most punctuation), run as root,
+whose command is
 
 ```
 /volumeN/@syno-restic/bin/syno-restic run backup <id> --sha256 <digest>
@@ -177,12 +180,11 @@ Skipping step 1 leaves the tasks and the engine behind, and the engine lives out
 package is gone, a task left behind keeps running root's copy of its plan, as root, with the plan's password and
 credentials. Only a task approved and not run since fails (exit 2): root has no copy of the version it names.
 
-**What stays.** Uninstalled with `synopkg uninstall` from a root shell, DSM keeps the package's data directories and
-its user `syno-restic`. `/volumeN/@appdata/syno-restic` then still holds the destinations, with their tokens, keys
-and passwords, and the plans as last saved, with their repository passwords, readable by that user. Package Center
-may ask whether to keep the package's data; what it removes when told not to has not been checked yet. To remove
-that data by hand, as root, once the package is uninstalled (`/var/packages/syno-restic` is gone by then, so the
-commands look on every volume):
+**What stays.** Uninstalling keeps the package's data directories and its user `syno-restic`, from Package Center
+(which shows the package's note and asks nothing about the data) as with `synopkg uninstall` from a root shell.
+`/volumeN/@appdata/syno-restic` then still holds the destinations, with their tokens, keys and passwords, and the
+plans as last saved, with their repository passwords, readable by that user. To remove that data, as root, once the
+package is uninstalled (`/var/packages/syno-restic` is gone by then, so the commands look on every volume):
 
 ```sh
 rm -rf /volume*/@appconf/syno-restic /volume*/@appdata/syno-restic /volume*/@apphome/syno-restic \

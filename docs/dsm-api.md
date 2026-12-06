@@ -1,6 +1,6 @@
 # DSM calls the page makes
 
-Measured on DSM 7.2.2 (milestone 0's spike, milestone 2's Task 9). Field names and shapes only: the fixtures in
+Measured on DSM 7.2.2 (milestone 0's spike, milestone 2's Tasks 9 and 18). Field names and shapes only: the fixtures in
 `test/fixtures/dsm/` are the replies, with names replaced, except `tasks-list.json` and `task-get.json`: those are
 built from the shapes below, not recorded (task 1's `action` is invented). «Admin session» = a local administrator
 logged in to DSM in the same browser; the page sends DSM's own cookies (`credentials: "same-origin"`), never a login
@@ -15,8 +15,8 @@ of its own.
 - Header `X-SYNO-TOKEN: <SynoToken>`. The session cookie alone is refused with error 119.
 - Reply: `{"success": true, "data": {…}}` (some calls: `{"success": true}` with no `data`), or
   `{"success": false, "error": {"code": N}}`. Codes seen: 119 (cookie without a token), 152
-  (root task without a valid `SynoConfirmPWToken`), 408 (File Station: no such folder), 4800 (a parameter of the
-  wrong JSON type).
+  (root task without a valid `SynoConfirmPWToken`), 408 (File Station: no such folder), 3121 (`PasswordConfirm`:
+  wrong password), 4800 (a parameter of the wrong JSON type).
 
 ## Session token: `GET /webman/login.cgi`
 
@@ -34,12 +34,22 @@ A cross-origin page cannot read this reply; the package's CGI never fetches it.
 `{password}` → `{SynoConfirmPWToken}`. Needed by `TaskScheduler.Root` `create` and `set` only (spike). One token
 served three calls within seconds; reused 8 minutes later it was refused (152).
 
+A wrong password: `{"error": {"code": 3121}, "success": false}`, after one request. 3121 is no session code, so the
+page neither renews the token nor sends the password again (each attempt counts toward DSM's auto-block). The code
+is read as «wrong password» from this call only.
+
 ## Task Scheduler
 
 ### `SYNO.Core.TaskScheduler.Root` `create` v4, `set` v4
 
 Parameters: `name`, `owner: "root"`, `enable`, `type: "script"`, `schedule`, `extra: {script, notify_enable,
 notify_if_error, notify_mail}`, `SynoConfirmPWToken`; `set` adds `id`. → `{id}`.
+
+- `name`: the API takes any name, but DSM's own editor (Control Panel → Task Scheduler → Edit) checks it against
+  its vtype `schedulertaskname`, `/^([A-Za-z0-9_\.\-][A-Za-z0-9 _\.\-]{0,127}[A-Za-z0-9_\.\-]|[A-Za-z0-9_\.\-])$/`,
+  and refuses to save any change to a task whose name fails it (a colon, any other punctuation, non-ASCII) until
+  the task is renamed. The page's names pass it: `syno-restic <id>`, `syno-restic install the engine`,
+  `syno-restic remove the engine`.
 
 - From an admin session the confirmation token is mandatory (152 without). From a root shell (`synowebapi --exec`,
   runner `SYSTEM_ADMIN`) it is not asked.
@@ -84,6 +94,20 @@ notify_mail}, can_edit_name, can_edit_owner}`. `extra.script` keeps the newlines
 - **`run` starts a disabled task**: a disabled two-line task was run from an admin session and both of its
   commands had run within a second. One-off root tasks stay `enable: false` from creation to deletion.
 - `delete` takes several tasks in one call.
+- **`delete` kills a run still going**: on a task running `sleep 90` it returned success, the script was gone 2 s
+  later, and the task went with its history. A one-off task whose run still goes is left in Task Scheduler.
+
+### `SYNO.Core.TaskScheduler` `get_history_status_list` v1
+
+From the admin's session. `{id}` → `data` = the task's runs, newest first: `[{exit_code, exit_type, start_time,
+stop_time, timestamp}]`. `exit_type` is `"running"`, `"normal"` or `"by_signal"`; `start_time` and `stop_time`
+are `"YYYY-MM-DD HH:MM:SS"`, `stop_time` `""` while the run goes on; `timestamp` is epoch seconds as a string.
+A task that never ran, or no such id, gives `[]`.
+
+- A run appears about 1.5 s after `run` with `exit_type: "running"` and `stop_time: ""`, then turns `"normal"`
+  with its `stop_time` and `exit_code`.
+- Ids are reused, and a new task may list the runs of a deleted task that had its id: the page reads the history
+  before `run`, and only a run not listed then is the one it started.
 
 ## File Station
 

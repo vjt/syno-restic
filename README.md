@@ -52,7 +52,8 @@ it as root over SSH to see why. A script still running after two minutes keeps i
 deleting the task would stop the script: delete it there once it has ended.
 
 Until the engine is current, no plan can be created, saved or approved. After an upgrade the scheduled backups keep
-running the previous engine until you approve the new one.
+running the previous engine until you approve the new one. The page loads the new version's files on its own:
+no hard reload is needed.
 
 ### Comparing the digests with a release
 

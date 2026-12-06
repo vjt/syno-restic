@@ -102,7 +102,8 @@ notify_mail}, can_edit_name, can_edit_owner}`. `extra.script` keeps the newlines
 From the admin's session. `{id}` → `data` = the task's runs, newest first: `[{exit_code, exit_type, start_time,
 stop_time, timestamp}]`. `exit_type` is `"running"`, `"normal"` or `"by_signal"`; `start_time` and `stop_time`
 are `"YYYY-MM-DD HH:MM:SS"`, `stop_time` `""` while the run goes on; `timestamp` is epoch seconds as a string.
-A task that never ran, or no such id, gives `[]`.
+An id that no task has gives `[]` (measured). A new task that never ran is not measured, and `[]` is not to be
+counted on: its id may be a deleted task's, whose runs it may list (below).
 
 - A run appears about 1.5 s after `run` with `exit_type: "running"` and `stop_time: ""`, then turns `"normal"`
   with its `stop_time` and `exit_code`.
@@ -134,6 +135,15 @@ the page uses the admin's session.
   one reply.
 - `path` is virtual (`/docs/2026`); `real_path` is `/volumeN` + `path`.
 - A folder that does not exist → error 408.
+
+## The package's files as DSM serves them
+
+`ui/` under `/webman/3rdparty/syno-restic/`: static files with `ETag` and `Last-Modified` (the build time) and no
+`Cache-Control` (Task 18). Chrome then reuses a cached file for a while without asking (heuristic freshness): after
+an upgrade a reload ran the previous release's modules and stylesheet, and only `engine.json`, fetched with
+`cache: "no-store"`, was new. Hence `loader.js`, the same in every release, which reads the version from
+`engine.json` and loads `app.css` and `app.js` under `?v=<version>`, and `build-spk.sh` putting the same `?v=` on
+every import between the modules.
 
 ## The package's CGI as DSM serves it
 

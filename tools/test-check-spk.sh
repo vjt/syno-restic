@@ -1,6 +1,7 @@
 #!/bin/sh
 # Tests tools/check-spk.sh on a built .spk: the package passes; a wizard file that is not one fails as such, and only
-# that one; without jq, or with a jq that fails, the check says so instead of blaming the wizard files.
+# that one; a module import left without the release's ?v= fails, naming that import only; without jq, or with a jq
+# that fails, the check says so instead of blaming the wizard files.
 # Usage: tools/test-check-spk.sh <file.spk>
 set -eu
 spk=${1:?usage: tools/test-check-spk.sh <file.spk>}
@@ -33,6 +34,20 @@ tar -C "$work/spk" -cf "$work/broken.spk" $(ls "$work/spk")
 check "$work/broken.spk" "$PATH"
 { [ "$rc" -ne 0 ] && says "WIZARD_UIFILES/uninstall_uifile is not a wizard file" &&
   ! says "WIZARD_UIFILES/uninstall_uifile_ita is not"; } || fail "a uninstall_uifile that is not JSON"
+
+# The package with one module import as in the source tree, without ?v=: ui/lib/dom.js's import of ./api.js.
+mkdir -p "$work/plain/pkg"
+tar -xf "$spk" -C "$work/plain"
+tar -xzf "$work/plain/package.tgz" -C "$work/plain/pkg"
+sed -i 's#"\./api\.js?v=[^"]*"#"./api.js"#' "$work/plain/pkg/ui/lib/dom.js"
+grep -qF 'from "./api.js";' "$work/plain/pkg/ui/lib/dom.js" || fail "ui/lib/dom.js does not import ./api.js"
+tar -C "$work/plain/pkg" -czf "$work/plain/package.tgz" bin ui
+rm -rf "$work/plain/pkg"
+# shellcheck disable=SC2046 # the package's top-level names, none with a space
+tar -C "$work/plain" -cf "$work/plain.spk" $(ls "$work/plain")
+check "$work/plain.spk" "$PATH"
+{ [ "$rc" -ne 0 ] && says 'ui/lib/dom.js: import "./api.js" lacks ?v=' && [ "$(grep -c 'lacks ?v=' "$work/out")" -eq 1 ]; } ||
+  fail "a module import without ?v="
 
 # A PATH with every program but jq.
 mkdir "$work/nojq"

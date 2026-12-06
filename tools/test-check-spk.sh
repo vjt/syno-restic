@@ -1,7 +1,8 @@
 #!/bin/sh
 # Tests tools/check-spk.sh on a built .spk: the package passes; a wizard file that is not one fails as such, and only
-# that one; a module import left without the release's ?v= fails, naming that import only; without jq, or with a jq
-# that fails, the check says so instead of blaming the wizard files.
+# that one; a module import left without the release's ?v= fails, naming that import only, whatever its form (a
+# side-effect import in single quotes, which build-spk.sh's rewrite does not handle); without jq, or with a jq that
+# fails, the check says so instead of blaming the wizard files.
 # Usage: tools/test-check-spk.sh <file.spk>
 set -eu
 spk=${1:?usage: tools/test-check-spk.sh <file.spk>}
@@ -48,6 +49,19 @@ tar -C "$work/plain" -cf "$work/plain.spk" $(ls "$work/plain")
 check "$work/plain.spk" "$PATH"
 { [ "$rc" -ne 0 ] && says 'ui/lib/dom.js: import "./api.js" lacks ?v=' && [ "$(grep -c 'lacks ?v=' "$work/out")" -eq 1 ]; } ||
   fail "a module import without ?v="
+
+# The package with a side-effect import in single quotes added to ui/lib/dom.js, as the rewrite would leave it.
+mkdir -p "$work/side/pkg"
+tar -xf "$spk" -C "$work/side"
+tar -xzf "$work/side/package.tgz" -C "$work/side/pkg"
+printf "import './x.js';\n" >>"$work/side/pkg/ui/lib/dom.js"
+tar -C "$work/side/pkg" -czf "$work/side/package.tgz" bin ui
+rm -rf "$work/side/pkg"
+# shellcheck disable=SC2046 # the package's top-level names, none with a space
+tar -C "$work/side" -cf "$work/side.spk" $(ls "$work/side")
+check "$work/side.spk" "$PATH"
+{ [ "$rc" -ne 0 ] && says 'ui/lib/dom.js: import "./x.js" lacks ?v=' && [ "$(grep -c 'lacks ?v=' "$work/out")" -eq 1 ]; } ||
+  fail "a side-effect import without ?v="
 
 # A PATH with every program but jq.
 mkdir "$work/nojq"

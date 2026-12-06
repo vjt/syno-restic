@@ -215,7 +215,7 @@ export const STRINGS = {
     "wizard.adopt_retry": "Read Task Scheduler again",
     "wizard.saving": "Saving…",
     "wizard.unapproved":
-      "The plan is saved but waits for approval: {error}. Save asks again; Cancel leaves it waiting.",
+      "The plan is saved but waits for approval (Save asks again, Cancel leaves it waiting): {error}",
     "plans.loading": "Reading the plans…",
     "plans.load_failed": "Cannot read the plans: {error}",
     "plans.none": "No plan yet.",
@@ -278,7 +278,7 @@ export const STRINGS = {
     "cleanup.no_password":
       "The scheduled tasks are deleted; the engine stays until you press «Prepare for uninstall» again and give " +
       "the password.",
-    "cleanup.failed": "Not finished: {error}. Press «Prepare for uninstall» again.",
+    "cleanup.failed": "Not finished, press «Prepare for uninstall» again: {error}",
   },
   it: {
     session_expired: "La sessione DSM è scaduta: accedi di nuovo a DSM, poi riprova.",
@@ -502,7 +502,7 @@ export const STRINGS = {
     "wizard.adopt_retry": "Leggi di nuovo Utilità di pianificazione",
     "wizard.saving": "Salvataggio…",
     "wizard.unapproved":
-      "Il piano è salvato ma attende l'approvazione: {error}. Salva la chiede di nuovo; Annulla lo lascia in attesa.",
+      "Il piano è salvato ma attende l'approvazione (Salva la chiede di nuovo, Annulla lo lascia in attesa): {error}",
     "plans.loading": "Lettura dei piani…",
     "plans.load_failed": "Impossibile leggere i piani: {error}",
     "plans.none": "Ancora nessun piano.",
@@ -567,7 +567,7 @@ export const STRINGS = {
     "cleanup.no_password":
       "Le attività pianificate sono eliminate; il motore resta finché non premi di nuovo «Prepara la " +
       "disinstallazione» e dai la password.",
-    "cleanup.failed": "Non è finito: {error}. Premi di nuovo «Prepara la disinstallazione».",
+    "cleanup.failed": "Non è finito, premi di nuovo «Prepara la disinstallazione»: {error}",
   },
 };
 

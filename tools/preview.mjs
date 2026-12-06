@@ -2,7 +2,8 @@
 // http://127.0.0.1:<port>/webman/3rdparty/syno-restic/index.html. It serves ui/ where DSM does and answers from the
 // files in test/fixtures/preview/: login.cgi with dsm.json's "login", entry.cgi with its "<api> <method> <id>" for a
 // request with an id when there is one (each task's own get), else its "<api> <method>", api.cgi with api.json's
-// "<method>", engine.json with engine.json. Anything else a fixture lacks answers error 103.
+// "<method>", engine.json with engine.json. Anything else a fixture lacks answers error 103. A file's query is
+// ignored: the loader asks for app.js?v=<the fixture's version>, the source tree's modules import each other plainly.
 // The fixtures are read on every request: edit one and reload the page. Not packaged.
 
 import { createServer } from "node:http";

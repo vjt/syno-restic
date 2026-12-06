@@ -1,7 +1,8 @@
 #!/bin/sh
 # Checks a built .spk: layout, INFO, that the three binaries match INFO's arch, that ui/engine.json names INFO's
-# version and arch and the binaries' digests, that the uninstall notes are wizard files, and that the lifecycle
-# scripts make the package's var dir 0700. Exits non-zero naming each problem.
+# version and arch and the binaries' digests, that the page's modules load under the release's own URLs, that the
+# uninstall notes are wizard files, and that the lifecycle scripts make the package's var dir 0700. Exits non-zero
+# naming each problem.
 set -eu
 spk=${1:?usage: tools/check-spk.sh <file.spk>}
 [ -f "$spk" ] || { echo "no such file: $spk" >&2; exit 1; }
@@ -44,8 +45,8 @@ else
   done
 fi
 inner=$(tar -xOf "$spk" package.tgz | tar -tzf - | sed 's|^\./||')
-need package.tgz "$inner" bin/syno-restic bin/restic bin/rclone ui/index.html ui/app.js ui/app.css ui/lib/ ui/views/ \
-  ui/api.cgi ui/config ui/engine.json ui/images/icon-64.png
+need package.tgz "$inner" bin/syno-restic bin/restic bin/rclone ui/index.html ui/loader.js ui/app.js ui/app.css \
+  ui/lib/ ui/views/ ui/api.cgi ui/config ui/engine.json ui/images/icon-64.png
 cgimode=$(tar -xOf "$spk" package.tgz | tar -tvzf - | awk '$NF=="ui/api.cgi" || $NF=="./ui/api.cgi" {print $1}')
 case "$cgimode" in
   -rwxr-xr-x) ;;
@@ -83,6 +84,29 @@ for b in syno-restic restic rclone; do
   want=$(printf '%s\n' "$engine" | sed -n "s/.*\"$b\":\"\([0-9a-f]\{64\}\)\".*/\1/p")
   got=$(sha256sum "$work/bin/$b" | cut -d' ' -f1)
   [ "$want" = "$got" ] || { echo "ui/engine.json: $b is ${want:-missing}, bin/$b hashes to $got" >&2; bad=1; }
+done
+# The page's modules under the release's own URLs (DSM serves ui/ with no Cache-Control): index.html loads
+# loader.js and nothing else of ui/; loader.js names no version (it reads it from engine.json); every relative
+# import in the other modules ends in ?v=<version>, as build-spk.sh writes it.
+# shellcheck disable=SC2086 # $refs and $specs: a few words, printed on one line
+refs=$(grep -oE '(src|href)="[^"]*"' "$work/ui/index.html" | sed -E 's/^[a-z]+="(.*)"$/\1/' || true)
+[ "$refs" = loader.js ] || { echo "ui/index.html loads $(echo $refs), not loader.js alone" >&2; bad=1; }
+# shellcheck disable=SC2086
+for f in $(cd "$work/ui" && find . -name '*.js' | sed 's|^\./||' | sort); do
+  specs=$(grep -oE '(from |import\()"\.\.?/[^"]*"' "$work/ui/$f" | sed -E 's/^(from |import\()"(.*)"$/\2/' || true)
+  if [ "$f" = loader.js ]; then
+    if [ -n "$specs" ] || grep -qE '\?v=[0-9]' "$work/ui/$f"; then
+      echo "ui/loader.js names a version or imports a module by a fixed name: $(echo $specs)" >&2
+      bad=1
+    fi
+    continue
+  fi
+  for s in $specs; do
+    case "$s" in
+      *.js"?v=$version") ;;
+      *) echo "ui/$f: import \"$s\" lacks ?v=$version" >&2; bad=1 ;;
+    esac
+  done
 done
 # DSM creates the package's var dir 0755: postinst, postupgrade and `start-stop-status start` make it 0700, run on a
 # stand-in dir as DSM runs them (as the package user, SYNOPKG_PKGVAR naming the dir), and fail when it is not set.

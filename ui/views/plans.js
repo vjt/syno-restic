@@ -3,7 +3,7 @@
 // itself. The logic is ui/lib/plans.js's. The list is read again once a wizard or a dialog over it closes, never
 // while one is open.
 
-import { button, errorText, h, note, saveFile, sleep } from "../lib/dom.js";
+import { button, errorText, h, keepOpenWhileBusy, note, saveFile, sleep } from "../lib/dom.js";
 import {
   approvePlan,
   deletePlan,
@@ -200,13 +200,16 @@ function openCleanup(ctx) {
     body,
     h("div", { class: "buttons" }, close, remove),
   );
-  // While it removes, Escape does not close the dialog: the outcome is shown here.
-  dialog.addEventListener("cancel", (event) => busy && event.preventDefault());
-  dialog.addEventListener("close", () => {
-    answer(false);
-    dialog.remove();
-    if (started) ctx.refresh();
-  });
+  // While it removes the dialog stays open: the outcome is shown here.
+  keepOpenWhileBusy(
+    dialog,
+    () => busy,
+    () => {
+      answer(false);
+      dialog.remove();
+      if (started) ctx.refresh();
+    },
+  );
   document.body.append(dialog);
   dialog.showModal();
   run();

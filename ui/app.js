@@ -5,7 +5,7 @@
 
 import { createDsm } from "./lib/dsm.js";
 import { createApi, ApiError } from "./lib/api.js";
-import { h, errorText, sleep } from "./lib/dom.js";
+import { h, errorText, keepOpenWhileBusy, sleep } from "./lib/dom.js";
 import { t, setLang, pickLang } from "./lib/i18n.js";
 import { runOnce } from "./lib/approve.js";
 import { engineState, installScript, isCurrent } from "./lib/engine.js";
@@ -92,7 +92,7 @@ function renderBanner(ctx) {
 /**
  * What gets installed and the script that installs it, then a one-off root task running that script until the
  * API's status shows the package's digests. When the script fails, or on a timeout, the script stays on screen; a
- * run still going at the timeout leaves its task in Task Scheduler, and the dialog says so.
+ * run still going at the timeout leaves its task in Task Scheduler, and the dialog says so and offers only Close.
  */
 function openEngineDialog(ctx) {
   const { engine, stateDir } = ctx;
@@ -128,9 +128,8 @@ function openEngineDialog(ctx) {
     h("div", { class: "buttons" }, close, install),
   );
   let busy = false;
-  // While the task runs, Escape does not close the dialog: the outcome is shown here.
-  dialog.addEventListener("cancel", (event) => busy && event.preventDefault());
-  dialog.addEventListener("close", () => dialog.remove());
+  // While the task runs the dialog stays open: the outcome is shown here.
+  keepOpenWhileBusy(dialog, () => busy, () => dialog.remove());
   document.body.append(dialog);
   dialog.showModal();
 
@@ -139,8 +138,9 @@ function openEngineDialog(ctx) {
     install.disabled = close.disabled = true;
     message.classList.remove("error");
     message.textContent = t("engine.installing");
+    let outcome;
     try {
-      const outcome = await runOnce({
+      outcome = await runOnce({
         dsm: ctx.dsm,
         name: INSTALL_TASK,
         script,
@@ -176,7 +176,9 @@ function openEngineDialog(ctx) {
       await ctx.refresh();
     } finally {
       busy = false;
-      install.disabled = close.disabled = false;
+      close.disabled = false;
+      // A run still going keeps Install off: a second script would race it over bin.new and bin.
+      install.disabled = outcome === "running";
     }
   }
 }

@@ -1,5 +1,5 @@
 // What the page and its views share: the element builder with a line of text and a button, a file handed to the
-// browser, a pause, and the text shown for a failed call.
+// browser, a pause, a dialog kept open while it is busy, and the text shown for a failed call.
 
 import { ApiError } from "./api.js";
 import { DsmError } from "./dsm.js";
@@ -41,6 +41,28 @@ export const note = (text, kind = "") => h("p", { class: kind ? `message ${kind}
 export const button = (text, onclick, attrs = {}) => h("button", { type: "button", onclick, ...attrs }, text);
 
 export const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+
+/**
+ * Keeps a modal `dialog` open while `isBusy()`, so the outcome of its work lands in it: Escape is refused while it
+ * can be, and a close that happens anyway opens the dialog again (Chrome does not let a page refuse a second Escape
+ * without a click or a key in between). Otherwise a close runs `onClose()`.
+ */
+export function keepOpenWhileBusy(dialog, isBusy, onClose) {
+  let forced = false; // an Escape that closed the dialog while it was busy
+  dialog.addEventListener("cancel", (event) => {
+    if (!isBusy()) return;
+    event.preventDefault();
+    forced = !event.defaultPrevented;
+  });
+  dialog.addEventListener("close", () => {
+    if (forced || isBusy()) {
+      forced = false;
+      dialog.showModal();
+      return;
+    }
+    onClose();
+  });
+}
 
 /**
  * `text` given to the browser to save as `filename`, from a link put in `container` (the modal dialog open, if any: a

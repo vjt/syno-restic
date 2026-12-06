@@ -2,7 +2,7 @@
 // up, rules, schedule), then the save and the approval of the plan's task [pin]. Next waits until saveKeys reports
 // nothing of the step on screen; Save waits until it reports nothing at all. The logic is ui/lib/wizard.js's.
 
-import { button, errorText, h, note, saveFile } from "../lib/dom.js";
+import { button, errorText, h, keepOpenWhileBusy, note, saveFile } from "../lib/dom.js";
 import { draftFromPlan, emptyDraft, slug } from "../lib/plan.js";
 import { describe } from "../lib/schedule.js";
 import {
@@ -84,14 +84,17 @@ export function openWizard(ctx, entry, task) {
       h("div", { class: "buttons" }, cancel, back, next, save),
     );
     const views = [null, nameStep, repositoryStep, sourcesStep, rulesStep, scheduleStep];
-    // While a call is out, Escape does not close the wizard: its outcome is shown here.
-    dialog.addEventListener("cancel", (event) => busy && event.preventDefault());
-    dialog.addEventListener("close", () => {
-      body.replaceChildren(); // the repository password's field with it
-      draft = original = null;
-      dialog.remove();
-      resolve(result);
-    });
+    // While a call is out the wizard stays open: its outcome is shown here.
+    keepOpenWhileBusy(
+      dialog,
+      () => busy,
+      () => {
+        body.replaceChildren(); // the repository password's field with it
+        draft = original = null;
+        dialog.remove();
+        resolve(result);
+      },
+    );
     document.body.append(dialog);
     dialog.showModal();
     load();

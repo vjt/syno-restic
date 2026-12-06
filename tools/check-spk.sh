@@ -86,17 +86,20 @@ for b in syno-restic restic rclone; do
   [ "$want" = "$got" ] || { echo "ui/engine.json: $b is ${want:-missing}, bin/$b hashes to $got" >&2; bad=1; }
 done
 # The page's modules under the release's own URLs (DSM serves ui/ with no Cache-Control): index.html loads
-# loader.js and nothing else of ui/; loader.js names no version (it reads it from engine.json); every relative
-# import in the other modules ends in ?v=<version>, as build-spk.sh writes it.
+# loader.js and nothing else of ui/; loader.js imports app.js?v=${version} and names no version itself (it reads it
+# from engine.json); in every other module each quoted literal naming a relative .js file, whatever the syntax
+# around it (build-spk.sh rewrites only `from "…"` and `import("…")`), ends in ?v=<version>.
 # shellcheck disable=SC2086 # $refs and $specs: a few words, printed on one line
 refs=$(grep -oE '(src|href)="[^"]*"' "$work/ui/index.html" | sed -E 's/^[a-z]+="(.*)"$/\1/' || true)
 [ "$refs" = loader.js ] || { echo "ui/index.html loads $(echo $refs), not loader.js alone" >&2; bad=1; }
+relative="[\"'\`]\\.\\.?/[^\"'\`]*\\.js(\\?[^\"'\`]*)?[\"'\`]"
 # shellcheck disable=SC2086
 for f in $(cd "$work/ui" && find . -name '*.js' | sed 's|^\./||' | sort); do
-  specs=$(grep -oE '(from |import\()"\.\.?/[^"]*"' "$work/ui/$f" | sed -E 's/^(from |import\()"(.*)"$/\2/' || true)
+  specs=$(grep -oE "$relative" "$work/ui/$f" | sed 's/^.\(.*\).$/\1/' || true)
   if [ "$f" = loader.js ]; then
-    if [ -n "$specs" ] || grep -qE '\?v=[0-9]' "$work/ui/$f"; then
-      echo "ui/loader.js names a version or imports a module by a fixed name: $(echo $specs)" >&2
+    # shellcheck disable=SC2016 # the loader's own template literal, as written
+    if [ "$specs" != './app.js?v=${version}' ] || grep -qE '\?v=[0-9]' "$work/ui/$f"; then
+      echo "ui/loader.js names a version, or imports other than app.js?v=\${version}: $(echo $specs)" >&2
       bad=1
     fi
     continue

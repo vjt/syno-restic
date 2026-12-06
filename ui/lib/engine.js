@@ -2,6 +2,9 @@
 // root once an administrator approves it with the password (Decision 7). engine.json, written by build-spk.sh,
 // names the digests of the programs the package carries; the API's status names those of the installed ones.
 
+import { runOnce } from "./approve.js";
+import { INSTALL_TASK, oneOffTask } from "./tasks.js";
+
 const NAMES = ["syno-restic", "restic", "rclone"];
 const STATE_DIR = /^\/volume[0-9]+\/@syno-restic$/;
 const SHA256 = /^[0-9a-f]{64}$/;
@@ -72,4 +75,26 @@ rm -rf bin.old
 export function removeScript(stateDir) {
   checkStateDir(stateDir);
   return `${PREAMBLE}\nrm -rf '${stateDir}'\n`;
+}
+
+/**
+ * Installs the package's engine: a one-off root task runs installScript until the API's status shows the package's
+ * digests, with runOnce's outcomes; `{blocked: name}` instead, nothing called but Task Scheduler's list, while a
+ * one-off task of ours is still there (a second script would race the first over bin.new and bin, or remove what it
+ * installs). `now`, `sleep` and `clock` as runOnce's.
+ */
+export async function installEngine({ api, dsm, engine, stateDir, askPassword }, { now, sleep, clock }) {
+  const script = installScript(engine, stateDir);
+  const other = oneOffTask(await dsm.planTasks());
+  if (other) return { blocked: other.name };
+  return runOnce({
+    dsm,
+    name: INSTALL_TASK,
+    script,
+    askPassword,
+    done: async () => isCurrent(engine, await api.call("status")),
+    now,
+    sleep,
+    clock,
+  });
 }

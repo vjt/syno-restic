@@ -44,24 +44,31 @@ export const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
 /**
  * Keeps a modal `dialog` open while `isBusy()`, so the outcome of its work lands in it: Escape is refused while it
- * can be, and a close that happens anyway opens the dialog again (Chrome does not let a page refuse a second Escape
- * without a click or a key in between). Otherwise a close runs `onClose()`.
+ * can be, and a close the view did not start opens the dialog again (Chrome does not let a page refuse a second
+ * Escape without a click or a key in between). Returns the view's own close: every close the view starts goes
+ * through it, busy or not, and is never undone. A close that goes through runs `onClose()`.
  */
 export function keepOpenWhileBusy(dialog, isBusy, onClose) {
-  let forced = false; // an Escape that closed the dialog while it was busy
+  let forced = false; // an Escape closed the dialog while it was busy
+  let wanted = false; // the view closed it
   dialog.addEventListener("cancel", (event) => {
     if (!isBusy()) return;
     event.preventDefault();
     forced = !event.defaultPrevented;
   });
   dialog.addEventListener("close", () => {
-    if (forced || isBusy()) {
+    if (!wanted && (forced || isBusy())) {
       forced = false;
       dialog.showModal();
       return;
     }
     onClose();
   });
+  return () => {
+    // After a forced close the dialog is already closed and its `close` event still to come: this makes it final.
+    wanted = true;
+    dialog.close();
+  };
 }
 
 /**

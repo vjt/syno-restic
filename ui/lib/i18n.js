@@ -26,6 +26,9 @@ export const STRINGS = {
     "engine.still_running":
       "The install script is still running after two minutes: its one-off task «{name}» stays in Task Scheduler, " +
       "where you can delete it once it has ended. Then reload this page.",
+    "engine.blocked":
+      "The one-off task «{name}» is still in Task Scheduler: a run of it may still be going. Delete it there once " +
+      "it has ended, then press Install again.",
     "password.title": "DSM password",
     "password.why": "A task that runs as root changes only with the password of the administrator logged in to DSM.",
     "password.label": "Password",
@@ -275,6 +278,9 @@ export const STRINGS = {
     "cleanup.still_running":
       "The scheduled tasks are deleted, but the engine's removal is still running after two minutes: its one-off " +
       "task «{name}» stays in Task Scheduler, where you can delete it once it has ended.",
+    "cleanup.blocked":
+      "Nothing was removed: the one-off task «{name}» is still in Task Scheduler, and a run of it may still be " +
+      "going. Delete it there once it has ended, then press «Prepare for uninstall» again.",
     "cleanup.no_password":
       "The scheduled tasks are deleted; the engine stays until you press «Prepare for uninstall» again and give " +
       "the password.",
@@ -308,6 +314,9 @@ export const STRINGS = {
     "engine.still_running":
       "Lo script di installazione è ancora in esecuzione dopo due minuti: la sua attività una tantum «{name}» resta " +
       "in Utilità di pianificazione, dove puoi eliminarla quando è finita. Poi ricarica questa pagina.",
+    "engine.blocked":
+      "L'attività una tantum «{name}» è ancora in Utilità di pianificazione: una sua esecuzione può essere ancora " +
+      "in corso. Eliminala lì quando è finita, poi premi di nuovo Installa.",
     "password.title": "Password di DSM",
     "password.why":
       "Un'attività che gira come root cambia solo con la password dell'amministratore che ha fatto l'accesso a DSM.",
@@ -564,6 +573,10 @@ export const STRINGS = {
     "cleanup.still_running":
       "Le attività pianificate sono eliminate, ma la rimozione del motore è ancora in esecuzione dopo due minuti: la " +
       "sua attività una tantum «{name}» resta in Utilità di pianificazione, dove puoi eliminarla quando è finita.",
+    "cleanup.blocked":
+      "Non è stato rimosso nulla: l'attività una tantum «{name}» è ancora in Utilità di pianificazione, e una sua " +
+      "esecuzione può essere ancora in corso. Eliminala lì quando è finita, poi premi di nuovo «Prepara la " +
+      "disinstallazione».",
     "cleanup.no_password":
       "Le attività pianificate sono eliminate; il motore resta finché non premi di nuovo «Prepara la " +
       "disinstallazione» e dai la password.",

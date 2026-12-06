@@ -7,8 +7,7 @@ import { createDsm } from "./lib/dsm.js";
 import { createApi, ApiError } from "./lib/api.js";
 import { h, errorText, keepOpenWhileBusy, sleep } from "./lib/dom.js";
 import { t, setLang, pickLang } from "./lib/i18n.js";
-import { runOnce } from "./lib/approve.js";
-import { engineState, installScript, isCurrent } from "./lib/engine.js";
+import { engineState, installEngine, installScript, isCurrent } from "./lib/engine.js";
 import { INSTALL_TASK } from "./lib/tasks.js";
 import { mountDestinations } from "./views/destinations.js";
 import { mountMaintenance, mountPlans } from "./views/plans.js";
@@ -90,9 +89,10 @@ function renderBanner(ctx) {
 }
 
 /**
- * What gets installed and the script that installs it, then a one-off root task running that script until the
- * API's status shows the package's digests. When the script fails, or on a timeout, the script stays on screen; a
- * run still going at the timeout leaves its task in Task Scheduler, and the dialog says so and offers only Close.
+ * What gets installed and the script that installs it, then installEngine: a one-off root task running that script
+ * until the API's status shows the package's digests, refused while a one-off task of ours is in Task Scheduler. When
+ * the script fails, or on a timeout, the script stays on screen; a run still going at the timeout leaves its task in
+ * Task Scheduler, and the dialog says so and offers only Close.
  */
 function openEngineDialog(ctx) {
   const { engine, stateDir } = ctx;
@@ -106,7 +106,7 @@ function openEngineDialog(ctx) {
   const details = h("details", {}, h("summary", {}, t("engine.script")), h("pre", {}, script));
   const message = h("p", { class: "message", role: "status" });
   const install = h("button", { type: "button", class: "primary", onclick: onInstall }, t("engine.install"));
-  const close = h("button", { type: "button", onclick: () => dialog.close() }, t("button.close"));
+  const close = h("button", { type: "button", onclick: () => closeDialog() }, t("button.close"));
   const dialog = h(
     "dialog",
     { class: "engine" },
@@ -129,7 +129,7 @@ function openEngineDialog(ctx) {
   );
   let busy = false;
   // While the task runs the dialog stays open: the outcome is shown here.
-  keepOpenWhileBusy(dialog, () => busy, () => dialog.remove());
+  const closeDialog = keepOpenWhileBusy(dialog, () => busy, () => dialog.remove());
   document.body.append(dialog);
   dialog.showModal();
 
@@ -140,15 +140,11 @@ function openEngineDialog(ctx) {
     message.textContent = t("engine.installing");
     let outcome;
     try {
-      outcome = await runOnce({
-        dsm: ctx.dsm,
-        name: INSTALL_TASK,
-        script,
-        askPassword: ctx.askPassword,
-        done: async () => isCurrent(engine, await ctx.api.call("status")),
-        now: new Date(),
-        sleep,
-      });
+      outcome = await installEngine(ctx, { now: new Date(), sleep });
+      if (outcome.blocked) {
+        message.textContent = t("engine.blocked", { name: outcome.blocked });
+        return;
+      }
       // The script stays on screen when it did not install the engine: the admin may run it by hand.
       if (outcome.failed) {
         details.open = true;
@@ -166,7 +162,7 @@ function openEngineDialog(ctx) {
         message.textContent = t("engine.still_running", { name: INSTALL_TASK });
         return;
       }
-      dialog.close();
+      closeDialog();
       if (outcome === "done") await ctx.refresh();
     } catch (err) {
       message.classList.add("error");

@@ -191,7 +191,7 @@ function openCleanup(ctx) {
   let answer = () => {}; // resolves the confirmation
   let busy = false;
   let started = false; // Remove was pressed: something may be gone
-  const close = button(t("button.cancel"), () => dialog.close());
+  const close = button(t("button.cancel"), () => closeDialog());
   const remove = button(t("cleanup.remove"), () => answer(true), { class: "primary", hidden: true });
   const dialog = h(
     "dialog",
@@ -201,7 +201,7 @@ function openCleanup(ctx) {
     h("div", { class: "buttons" }, close, remove),
   );
   // While it removes the dialog stays open: the outcome is shown here.
-  keepOpenWhileBusy(
+  const closeDialog = keepOpenWhileBusy(
     dialog,
     () => busy,
     () => {
@@ -242,6 +242,7 @@ function openCleanup(ctx) {
     if (outcome === "done") return note(t("cleanup.done"));
     if (outcome.failed) return note(t("cleanup.script_failed", { code: outcome.code, dir: ctx.stateDir }), "error");
     if (outcome === "running") return note(t("cleanup.still_running", { name: REMOVE_TASK }), "warn");
+    if (outcome.blocked) return note(t("cleanup.blocked", { name: outcome.blocked }), "warn");
     return note(t(`cleanup.${outcome}`), "warn");
   }
 

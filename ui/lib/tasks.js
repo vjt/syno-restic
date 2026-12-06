@@ -16,6 +16,14 @@ export function taskName(plan) {
   return `syno-restic ${plan.id}`;
 }
 
+/**
+ * The one-off task of ours among `tasks` (dsm.planTasks()'s), or null. runOnce deletes it on every path but a run
+ * still going at its timeout: while it is there, a run of it may be going, and no other one-off script may start.
+ */
+export function oneOffTask(tasks) {
+  return tasks.find((task) => task.name === INSTALL_TASK || task.name === REMOVE_TASK) ?? null;
+}
+
 /** The task's command; throws unless each value matches its pattern, since it is what root runs. */
 export function backupCommand(stateDir, planId, sha256) {
   if (!STATE_DIR.test(stateDir)) throw new Error(`state dir ${JSON.stringify(stateDir)}: not /volumeN/@syno-restic`);

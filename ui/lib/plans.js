@@ -5,7 +5,7 @@
 import { approve, runOnce } from "./approve.js";
 import { engineState, removeScript } from "./engine.js";
 import { fromTask } from "./schedule.js";
-import { REMOVE_TASK, findTask, matchPlans, parseCommand, readPlanTasks } from "./tasks.js";
+import { REMOVE_TASK, findTask, matchPlans, oneOffTask, parseCommand, readPlanTasks } from "./tasks.js";
 
 // What a row offers, by its state: [action, its button's text].
 const ACTIONS = {
@@ -128,16 +128,20 @@ export async function deletePlan({ api, dsm }, id, confirm) {
 /**
  * The cleanup before uninstalling: `confirm(tasks)` is handed the tasks that would go ("cancelled" if it says no:
  * only Task Scheduler was read); then each is deleted, and a one-off root task runs removeScript until status shows
- * no engine. The outcome: "done"; "no_password" (the tasks gone, the password not given, the engine still there);
- * else runOnce's: `{failed: true, code}` (the script stopped with that exit code), "timeout" (the state dir still
- * there), "running" (the one-off task left in Task Scheduler, its run still going). A failed call throws; what was
- * deleted before it stays deleted. `sleep` and `clock` as runOnce's.
+ * no engine. Before the confirmation, `{blocked: name}` and nothing changed while a one-off task of ours is still in
+ * Task Scheduler, as installEngine. Otherwise the outcome: "done"; "no_password" (the tasks gone, the password not
+ * given, the engine still there); else runOnce's: `{failed: true, code}` (the script stopped with that exit code),
+ * "timeout" (the state dir still there), "running" (the one-off task left in Task Scheduler, its run still going). A
+ * failed call throws; what was deleted before it stays deleted. `sleep` and `clock` as runOnce's.
  */
 export async function prepareUninstall(ctx, { confirm, now, sleep, clock }) {
   const { api, dsm, engine, askPassword } = ctx;
   // Built first: a state dir that cannot be removed fails before anything is read or deleted.
   const script = removeScript(ctx.stateDir);
-  const tasks = uninstallTasks(await dsm.planTasks());
+  const listed = await dsm.planTasks();
+  const other = oneOffTask(listed);
+  if (other) return { blocked: other.name };
+  const tasks = uninstallTasks(listed);
   if (!(await confirm(tasks))) return "cancelled";
   for (const task of tasks) await dsm.deleteTask(task.id);
   const outcome = await runOnce({

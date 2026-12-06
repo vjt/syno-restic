@@ -69,7 +69,7 @@ export function openWizard(ctx, entry, task) {
     const body = h("fieldset", { class: "body" });
     const status = h("p", { class: "message", role: "status" });
     const errors = h("div", { class: "errors" });
-    const cancel = button(t("button.cancel"), () => dialog.close());
+    const cancel = button(t("button.cancel"), () => close());
     const back = button(t("button.back"), () => go(step - 1));
     const next = button(t("button.next"), () => go(step + 1), { class: "primary" });
     const save = button(t("button.save"), onSave, { class: "primary" });
@@ -85,7 +85,7 @@ export function openWizard(ctx, entry, task) {
     );
     const views = [null, nameStep, repositoryStep, sourcesStep, rulesStep, scheduleStep];
     // While a call is out the wizard stays open: its outcome is shown here.
-    keepOpenWhileBusy(
+    const close = keepOpenWhileBusy(
       dialog,
       () => busy,
       () => {
@@ -604,7 +604,7 @@ export function openWizard(ctx, entry, task) {
       }
       if (reply.outcome === "saved" || reply.outcome === "pending") {
         result = reply.outcome;
-        dialog.close();
+        close();
       } else if (reply.outcome === "invalid") {
         go(keyStep(reply.keys[0]) || STEPS);
       } else if (reply.outcome === "refused") {

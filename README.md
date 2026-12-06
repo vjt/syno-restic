@@ -385,6 +385,13 @@ password file's content as `password`, and the plan's section of `rclone.conf` a
 the table above. A milestone 1 repository that is a local path or an `sftp:` URL cannot go in a bundle. Once a run
 has worked with the bundle, delete the three old files.
 
+Snapshots made before the plan existed (a milestone 1 config, or a restic script of your own) can be adopted: run
+once, as root, before the plan's first run and with nothing else using the repository, `restic tag --add plan:<id>
+--host <host>` with the plan's repository, password and rclone config (for a plan `docs` on the host `nas`: `--add
+plan:docs --host nas`). restic takes an exclusive lock and rewrites those snapshots: their IDs change, and each
+keeps the old one as `original`. The plan's runs then take their parent from them, so the first run reads only what
+changed, and retention applies to them too.
+
 ## Development
 
 The engine is a Go binary (`cmd/syno-restic`), also the package's API (a CGI); the page is plain ES modules in

@@ -1,5 +1,21 @@
 <!doctype html>
+<!-- The same in every release, like loader.js: a browser may keep a cached copy of this page after an upgrade, so it
+     loads loader.js alone, and the ids below must stay the ones every later app.js looks for. -->
+<html lang="en">
+<head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>syno-restic</title>
-<p>syno-restic milestone 1: the engine is configured by hand, see the README.</p>
+<script type="module" src="loader.js"></script>
+</head>
+<body>
+<main id="app">
+  <h1>syno-restic</h1>
+  <p id="notice" class="notice" role="alert" hidden></p>
+  <div id="engine" class="banner" hidden></div>
+  <section id="plans"></section>
+  <section id="destinations"></section>
+  <section id="maintenance"></section>
+</main>
+</body>
+</html>

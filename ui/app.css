@@ -1,0 +1,341 @@
+:root {
+  color-scheme: light;
+  --fg: #1d2129;
+  --line: #d4dae2;
+  --accent: #0a72d1;
+  --bg: #fff;
+  --panel: #f5f7fa;
+  --warn-bg: #fff6e0;
+  --warn-line: #e8b339;
+  --warn-text: #8a5a00;
+  --muted: #5c6670;
+  --error: #b3261e;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+[hidden] {
+  display: none !important;
+}
+
+body {
+  margin: 0;
+  background: var(--bg);
+  color: var(--fg);
+  font: 13px/1.5 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+}
+
+main {
+  max-width: 960px;
+  margin: 0 auto;
+  padding: 16px;
+}
+
+h1 {
+  margin: 0 0 16px;
+  font-size: 20px;
+}
+
+h2 {
+  margin: 0 0 12px;
+  font-size: 16px;
+}
+
+h3 {
+  margin: 0 0 12px;
+  font-size: 14px;
+}
+
+section {
+  margin: 0 0 24px;
+}
+
+a {
+  color: var(--accent);
+}
+
+/* The one text shown when the page cannot be used at all. */
+.only {
+  max-width: 480px;
+  margin: 64px auto;
+  font-size: 15px;
+  text-align: center;
+}
+
+.notice,
+.message.error {
+  color: var(--error);
+}
+
+.message.warn {
+  color: var(--warn-text);
+}
+
+.banner {
+  display: flex;
+  gap: 16px;
+  align-items: center;
+  justify-content: space-between;
+  margin: 0 0 16px;
+  padding: 12px 16px;
+  border: 1px solid var(--warn-line);
+  border-radius: 6px;
+  background: var(--warn-bg);
+}
+
+.banner p {
+  margin: 0;
+}
+
+button {
+  padding: 6px 14px;
+  border: 1px solid var(--line);
+  border-radius: 4px;
+  background: var(--bg);
+  color: var(--fg);
+  font: inherit;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+button.primary {
+  border-color: var(--accent);
+  background: var(--accent);
+  color: #fff;
+}
+
+button:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+
+input,
+select {
+  padding: 6px 8px;
+  border: 1px solid var(--line);
+  border-radius: 4px;
+  font: inherit;
+}
+
+label {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+dialog {
+  width: min(720px, calc(100vw - 32px));
+  padding: 20px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  color: var(--fg);
+}
+
+dialog.password {
+  width: min(400px, calc(100vw - 32px));
+}
+
+dialog::backdrop {
+  background: rgb(0 0 0 / 35%);
+}
+
+.buttons {
+  display: flex;
+  gap: 8px;
+  justify-content: flex-end;
+  margin-top: 16px;
+}
+
+code,
+pre {
+  font: 12px/1.4 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+}
+
+.digests th {
+  padding-right: 12px;
+  text-align: left;
+  vertical-align: top;
+}
+
+.digests code {
+  word-break: break-all;
+}
+
+pre {
+  max-height: 40vh;
+  overflow: auto;
+  padding: 8px;
+  border: 1px solid var(--line);
+  border-radius: 4px;
+  background: var(--panel);
+}
+
+/* Destinations: the list, and the form that adds or changes one. */
+.buttons.start {
+  align-items: center;
+  justify-content: flex-start;
+  margin-top: 8px;
+}
+
+table.list {
+  width: 100%;
+  border-collapse: collapse;
+}
+
+table.list th,
+table.list td {
+  padding: 6px 8px;
+  border-bottom: 1px solid var(--line);
+  text-align: left;
+  vertical-align: top;
+  overflow-wrap: anywhere;
+}
+
+table.list td.actions {
+  white-space: nowrap;
+  text-align: right;
+}
+
+td.actions button + button {
+  margin-left: 4px;
+}
+
+form.destination {
+  max-width: 640px;
+  margin-top: 16px;
+  padding: 16px;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: var(--panel);
+}
+
+form.destination fieldset {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+form.destination fieldset.choice {
+  gap: 4px;
+}
+
+fieldset.choice label {
+  flex-direction: row;
+  align-items: center;
+  gap: 6px;
+}
+
+legend {
+  margin-bottom: 4px;
+  padding: 0;
+}
+
+small {
+  color: var(--muted);
+}
+
+textarea {
+  width: 100%;
+  padding: 6px 8px;
+  border: 1px solid var(--line);
+  border-radius: 4px;
+  font: 12px/1.4 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+}
+
+[aria-invalid="true"] {
+  border-color: var(--error);
+}
+
+/* A command or a key line to copy: wrapped, so that all of it shows; a wrap is not a newline when copied. */
+.command pre,
+.report pre,
+td pre {
+  white-space: pre-wrap;
+  word-break: break-all;
+}
+
+/* The plan wizard: one step at a time, its fields in a column. */
+dialog.wizard .step {
+  margin: 0 0 12px;
+  color: var(--muted);
+}
+
+dialog.wizard fieldset.body {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+dialog.wizard p {
+  margin: 0;
+}
+
+fieldset.group {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 0;
+  margin: 0;
+  padding: 8px 12px;
+  border: 1px solid var(--line);
+  border-radius: 4px;
+}
+
+label.check {
+  flex-direction: row;
+  align-items: baseline;
+  gap: 6px;
+}
+
+.days,
+.counts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 16px;
+}
+
+.counts input {
+  width: 6em;
+}
+
+.indent {
+  padding-left: 24px;
+}
+
+ul.dirs,
+ul.chosen {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+ul.dirs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  max-height: 30vh;
+  overflow: auto;
+}
+
+ul.chosen li {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  justify-content: space-between;
+  overflow-wrap: anywhere;
+}
+
+dialog.wizard .errors .message {
+  margin: 4px 0 0;
+  color: var(--warn-text);
+}

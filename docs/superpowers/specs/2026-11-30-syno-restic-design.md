@@ -89,7 +89,8 @@ SFTP, and lets the community add the rest.
 - The interface — static HTML, CSS and JavaScript modules, no build step (as in dsmagnet), served by DSM from
   `/webman/3rdparty/syno-restic/`, listed in DSM's main menu for administrators. English and Italian.
 - Task Scheduler tasks — user-defined scripts owned by root, one per backup plan, plus short-lived ones for
-  restores. Named `syno-restic: <plan name>` so the user can tell them apart in Task Scheduler.
+  restores. Named `syno-restic <plan id>` so the user can tell them apart in Task Scheduler (the id, not the
+  plan's name: DSM's own task editor refuses a colon, and anything but ASCII letters, digits, `_ . -` and spaces).
 
 ### Where things live
 
@@ -196,7 +197,7 @@ the overview combines Task Scheduler's history (`get_history_status_list`) with 
   package user: they only read the repository.
 - Download a single file: the backend streams `restic dump`.
 - Restore files or folders: the interface writes a job (snapshot, paths, target: the original location or
-  another folder, what to do with existing files), creates a one-off root task `syno-restic: restore <id>`,
+  another folder, what to do with existing files), creates a one-off root task `syno-restic restore <id>`,
   runs it, follows its progress, and deletes the task when it ends.
 
 ### Overview
@@ -218,7 +219,7 @@ restic's read locks allow it. Prune takes restic's exclusive lock and runs only 
    under `target/`. Build a package that bundles restic and rclone for x86_64 and aarch64. Answers go into this
    document.
 1. **Engine and package.** `syno-restic run backup|prune|check` driven by `config.json`, written by hand; the
-   package installs the binaries and the data dir; CI builds the packages and runs the tests. the reference NAS moves
+   package installs the binaries and the data dir; CI builds the packages and runs the tests. The reference NAS moves
    from the current shell script to it, on the same repository (same host and paths, so restic keeps finding the
    parent snapshot; the shell version's snapshots get the `plan:<id>` tag with `restic tag --add`).
 2. **Plans from the interface.** Destinations (Drive, SFTP), plan wizard, schedule and notifications through Task
@@ -238,8 +239,8 @@ restic's read locks allow it. Prune takes restic's exclusive lock and runs only 
 
 ## Current state
 
-A shell version (`bin/backup`, `bin/syno-restic`) runs the reference NAS's backup today with the paths and the destination
-written into the scripts. It stays until milestone 1 replaces it.
+A shell version (`bin/backup`, `bin/syno-restic`) runs the reference NAS's backup today with the paths and the
+destination written into the scripts. It stays until milestone 1 replaces it.
 
 ## Spike results
 
@@ -397,3 +398,77 @@ uninstall.
   after `destinations.delete`) survived it until removed by hand, so destinations (tokens, keys) and staged bundles
   (repository passwords) left in `var/` by a package uninstalled this way would stay on disk, readable by the
   package user. DSM's own uninstall dialog was not tried.
+
+## What milestone 2 changes
+
+Milestone 2, plans from the interface (plan: `docs/superpowers/plans/2026-12-02-milestone-2-interface.md`). These
+override the sections above, «What the spike changes» included, where they disagree.
+
+1. **The plan is pinned by its bytes** (the owner kept the pin, 2026-12-02). `plans.save` returns the SHA-256 of
+   the bundle as written; the page puts it in the task's command (`run backup <id> --sha256 <hex>`), which only an
+   admin typing the password can change. The engine copies the staged bundle into its state dir only when its
+   bytes hash to that digest, and runs its own copy. No canonical JSON, no hashing in the browser; an edit not yet
+   approved leaves the plan «waiting for approval» and root on the copy it has. Replaces «Trust»'s second rule.
+2. **One bundle per plan, on both sides**: the plan, its repository password and a copy of its destination in one
+   JSON file, replacing `config.json` + `secrets/` above and milestone 1's `etc/config.json`, shared
+   `etc/rclone.conf` and password files. Destinations are one rclone file each; saving one rewrites the bundles
+   that use it.
+3. **Root pulls; nothing pushes into root's dir.** Per run the engine reads one package-writable file, the staged
+   bundle (no symlink, a regular file, at most 1 MiB), and validates it with milestone 1's rules plus a remote
+   allowlist: `drive` and `sftp`, fixed option names, nothing that runs a local command or names a local file.
+4. **Remotes are written by our code**, not by `rclone config create`, whose arguments (client secret, token,
+   password) show in `ps`. The SFTP password goes through `rclone obscure -` on stdin; SFTP remotes carry
+   `shell_type = none`, so rclone neither probes the server nor rewrites the file. Replaces «Destinations and
+   accounts»' `rclone config create`.
+5. **The repository password travels in `RESTIC_PASSWORD`**, from the bundle: no password files on either side.
+6. **State dir `/volumeN/@syno-restic`** on the package's volume, mode 0711 with `bin/` 0755 (milestone 1: 0700,
+   `/volume1` fixed), so the CGI tells whether the engine is current from `bin/SHA256SUMS`. The engine takes its
+   root from its own path: task commands carry no `--root`.
+7. **Engine approval**: `build-spk.sh` writes the binaries' digests into `ui/engine.json`; the page shows them, the
+   releases link and a script using only DSM's own tools (copy into a root-owned `bin.new`, `sha256sum -c` on the
+   copy, rename), asks the password, runs the script as a one-off disabled root task and follows its run in Task
+   Scheduler's history: a non-zero exit is reported at once with its code. The task is deleted whatever happens,
+   except while its run still goes at the two-minute timeout: deleting a task kills its running script. The digests
+   are as trustworthy as the page.
+8. **The API gate does not lean on DSM's CSRF setting**: 105 unless the request is a `POST` with `Content-Type:
+   application/json` and a non-empty `X-SYNO-TOKEN` (which a cross-site page cannot send without a preflight),
+   then `authenticate.cgi`, then `/etc/group`. Local administrators only, no login form of ours.
+9. **Plan and task are matched by the command**, read from Task Scheduler on every load: no task id is stored (ids
+   are reused), a task renamed in Task Scheduler is still found, a hand-made task for the same plan is adopted, two
+   are a warning.
+10. **Schedule editor: weekdays and a time.** Any other schedule set in Task Scheduler shows as «custom» and is
+    written back untouched. Left for later: scheduling `check`, enabling or disabling a plan, run state and history
+    (milestone 3), anything that reads snapshots (milestone 4).
+11. **SFTP keys are Ed25519 from Go's standard library**, PKCS#8 PEM in `key_pem`; host keys are not verified
+    (rclone's default, stated in the README). **Drive** needs the user's own OAuth client, scope `drive.file` or
+    `drive`; the authorize command carries client and scope in rclone's base64 form; a token without
+    `refresh_token` is refused.
+12. **Package-data sources may be empty** (`@appconf`, `@appdata`, `@apphome`): «empty means not mounted» is about
+    shares. They must still exist.
+13. **Cleanup for uninstall**: the page deletes every task of ours and, with the password, runs a one-off root task
+    that removes the state dir. A deleted plan's approved copy stays there until then, readable by root only.
+    Replaces «Uninstall»'s «a leftover task whose binary is gone fails»: the engine lives outside the package, so a
+    task left behind keeps running root's copy of its plan after an uninstall, as root, with the plan's credentials.
+    Only a task approved and not run since fails (exit 2): root has no copy of the version it names. Package
+    Center's uninstall shows the package's note as its only step and asks nothing about the data; like `synopkg
+    uninstall`, it keeps the package's data and user (Milestone 2 measurements).
+
+### Where things live (milestone 2)
+
+Replaces «Where things live» above.
+
+```
+/var/packages/syno-restic/var/      package user, 0700
+  remotes/<name>.conf   one rclone section: a destination (rclone refreshes its token in place)
+  plans/<id>.json       the plan's bundle, as last saved: what root imports
+  cache/                restic cache of the CGI's own restic calls
+<state dir>/                         root, 0711   (= /volumeN/@syno-restic, N from the package's volume)
+  bin/{syno-restic,restic,rclone}    0755   with SHA256SUMS 0644, written by the approval script
+  etc/<id>/bundle.json               0600  the approved bundle, byte for byte
+  etc/<id>/rclone.conf               0600  written from the bundle; root's rclone refreshes its token here
+  etc/<id>/rclone.sha256             0600  digest of the bundle rclone.conf was written from
+  cache/ tmp/ run/ dumps/ runs/ logs/      as milestone 1, 0700
+```
+
+Run records and logs stay in root's state dir, as in milestone 1; how the page reads them is milestone 3's.
+Restore jobs come with milestone 4.

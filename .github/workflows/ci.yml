@@ -15,12 +15,22 @@ jobs:
       - run: tools/test-fetch-bins.sh
       - run: go vet ./...
       - run: go test ./...
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: 20
+      - run: node --version
+      - run: find ui -name '*.js' -print0 | xargs -0 -r -n1 node --check
+      - run: node --test --test-reporter=tap test/*.test.mjs
 
   e2e:
     runs-on: ubuntu-latest
     needs: test
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: 20
+      - run: tools/test-engine-scripts.sh
       - uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff # v5.6.0
         with:
           go-version-file: go.mod
@@ -28,7 +38,7 @@ jobs:
       - run: tools/fetch-bins.sh amd64 "$RUNNER_TEMP/bins"
       - run: CGO_ENABLED=0 go build -o "$RUNNER_TEMP/syno-restic" ./cmd/syno-restic
       - run: tools/e2e-sshd.sh "$RUNNER_TEMP/sshd"
-      - run: sudo sh -c 'mkdir -p /volume1/e2e/data/docs && echo one > /volume1/e2e/data/docs/one.txt && echo two > /volume1/e2e/data/two.txt'
+      - run: sudo sh -c 'mkdir -p /volume1/e2e/data/docs && echo one > /volume1/e2e/data/docs/one.txt && echo two > /volume1/e2e/data/two.txt && mkdir -p /volume1/e2e/more && echo three > /volume1/e2e/more/three.txt'
       - run: go test -tags e2e -count=1 -v -timeout 10m ./internal/e2e/
         env:
           E2E_BINS: ${{ runner.temp }}/bins
@@ -50,6 +60,7 @@ jobs:
           go-version-file: go.mod
       - run: tools/build-spk.sh ${{ matrix.goarch }}
       - run: tools/check-spk.sh dist/*.spk
+      - run: tools/test-check-spk.sh dist/*.spk
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: spk-${{ matrix.goarch }}

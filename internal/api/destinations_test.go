@@ -401,6 +401,37 @@ func TestSaveRewritesThePlansOnIt(t *testing.T) {
 	}
 }
 
+// A save that leaves a plan's bundle as it was neither rewrites it nor names it: its approved digest still holds, so
+// the page must not say that it waits for approval.
+func TestSaveLeavesUnchangedPlansAlone(t *testing.T) {
+	s := newServer(t)
+	mustOK(t, s, "destinations.save", sftpParams("offsite", "password", "hunter2"))
+	docs := writePlan(t, s, "docs", bundleOn)
+	keep := sftpParams("offsite", "password", "")
+	if out := mustOK(t, s, "destinations.save", keep); len(out["plans_changed"].([]any)) != 1 {
+		t.Fatalf("first save: plans_changed %v", out["plans_changed"])
+	}
+	before, _ := os.ReadFile(docs)
+	fiBefore, err := os.Stat(docs)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	out := mustOK(t, s, "destinations.save", keep)
+	if changed, _ := json.Marshal(out["plans_changed"]); string(changed) != `[]` {
+		t.Fatalf("a save that changes nothing: plans_changed %s", changed)
+	}
+	after, _ := os.ReadFile(docs)
+	fiAfter, err := os.Stat(docs)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// WriteFileAtomic renames a new file in: the same file means that nothing was written.
+	if string(after) != string(before) || !os.SameFile(fiBefore, fiAfter) {
+		t.Fatal("a plan whose bundle did not change was rewritten")
+	}
+}
+
 func TestListNamesThePlans(t *testing.T) {
 	s := newServer(t)
 	mustOK(t, s, "destinations.save", sftpParams("offsite", "password", "hunter2"))

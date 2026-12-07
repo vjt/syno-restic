@@ -149,7 +149,9 @@ func newScanner(r io.Reader) *bufio.Scanner {
 // restic writes status and summary lines to stdout, and error and exit_error
 // lines to stderr.
 func (r *Restic) Backup(ctx context.Context, plan *config.Plan, extra []string, onStatus func()) (*Summary, error) {
-	args := []string{"backup", "--json", "--tag", "plan:" + plan.ID, "--exclude-caches"}
+	// Group by host and tags, not restic's default host and paths: one parent chain
+	// per plan, so a changed source list or staging dir does not re-read every file.
+	args := []string{"backup", "--json", "--tag", "plan:" + plan.ID, "--group-by", "host,tags", "--exclude-caches"}
 	for _, e := range fixedExcludes {
 		args = append(args, "--exclude", e)
 	}

@@ -105,7 +105,7 @@ func TestBackupOK(t *testing.T) {
 	for _, w := range [][]string{
 		{"-r", "rclone:gd:repo"}, {"--cache-dir", "/root/cache"},
 		{"-o", "rclone.program=/nonexistent/rclone"},
-		{"--pack-size", "128"}, {"backup", "--json"}, {"--exclude-caches"}, {"--tag", "plan:p1"}, {"--limit-upload", "8000"},
+		{"--pack-size", "128"}, {"backup", "--json"}, {"--exclude-caches"}, {"--tag", "plan:p1"}, {"--group-by", "host,tags"}, {"--limit-upload", "8000"},
 		{"--exclude", "@eaDir"}, {"--exclude", "#recycle"}, {"--exclude", "#snapshot"}, {"--exclude", "@tmp"},
 		{"--exclude", "/volume*/@appconf/syno-restic"}, {"--exclude", "/volume*/@appdata/syno-restic"},
 		{"--exclude", "/volume*/@apphome/syno-restic"}, {"--exclude", "*.tmp"},

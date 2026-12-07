@@ -137,7 +137,8 @@ which overrides the rest); review `docs/superpowers/reviews/2026-12-01-milestone
   bundle invalid), 1 = anything else.
 - Calls to DSM from the page: every parameter value JSON-encoded, header `X-SYNO-TOKEN`. The admin's password is
   asked on every save and neither it nor the confirmation token is kept after the call that needed it (review 9).
-- Task name `syno-restic: <plan name>`; command exactly `<state dir>/bin/syno-restic run backup <id> --sha256 <hex>`.
+- Task name `syno-restic <id>` (not the plan's name: DSM's own task editor refuses a colon and most punctuation);
+  command exactly `<state dir>/bin/syno-restic run backup <id> --sha256 <hex>`.
 
 ## Review Focus
 
@@ -623,7 +624,7 @@ Manual, by the controller. Nothing here writes to the state dir or starts a back
     105 it awaits `renew()` once and repeats the call once.
   - `ui/lib/i18n.js` as the sibling project dsmagnet has it: `STRINGS = {en, it}`, `t(key, vars)`, `setLang`,
     `pickLang(languages)`.
-  - Fixtures: `tasks-list.json` = three tasks in the measured shape: id 6 `syno-restic: Documents`, root, script,
+  - Fixtures: `tasks-list.json` = three tasks in the measured shape: id 6 `syno-restic docs`, root, script,
     `action` `Run: /volume1/@syno-restic/bin/syno-restic run backup docs --sha256 ` + 64 × `a`; id 1 a root task
     of type `custom`; id 8 a script owned by `admin`. `task-get.json` = task 6 with the contract's schedule as
     `get` returns it and `extra` `{notify_enable: true, notify_if_error: true, notify_mail: "admin@example.com",
@@ -657,7 +658,7 @@ Manual, by the controller. Nothing here writes to the state dir or starts a back
 **Interfaces:**
 - Consumes: `dsm` (Task 10).
 - Produces:
-  - `taskName(plan) → "syno-restic: " + plan.name`
+  - `taskName(plan) → "syno-restic " + plan.id` (DSM's own task editor refuses a colon in a task name)
   - `backupCommand(stateDir, planId, sha256) → string`, throwing unless `stateDir` matches
     `^/volume[0-9]+/@syno-restic$`, `planId` `^[a-z0-9-]{1,32}$`, `sha256` `^[0-9a-f]{64}$`
   - `parseCommand(script) → {planId, sha256} | null` — the trimmed script must be one line matching
@@ -959,7 +960,7 @@ session, reinstall milestone 1's engine from its tarball before leaving.
   controller controls; append the public line there; Test passes; `var/remotes/*.conf` is 600, package user.
 - [ ] **Step 7:** New plan `m2-check`: a scratch folder of a share as source, a new repository in a scratch path.
   Next is disabled until the kit is downloaded; on the dev machine the kit's `rclone.conf` block and its two
-  commands list the (empty) repository. Save with a daily schedule: `list` shows `syno-restic: m2-check`, root,
+  commands list the (empty) repository. Save with a daily schedule: `list` shows `syno-restic m2-check`, root,
   and the digest in its command equals `sha256sum` of `var/plans/m2-check.json`.
 - [ ] **Step 8:** Run now: `cmp` of `<state dir>/etc/m2-check/bundle.json` and the staged file; a record in
   `runs/m2-check/` with a snapshot id and exit code 0.

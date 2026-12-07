@@ -109,17 +109,17 @@ func backup(ctx context.Context, j *job) (*restic.Summary, error) {
 		return nil, err
 	}
 	dumpDir := filepath.Join(j.env.Root, "dumps", j.plan.ID)
-	if err := dumps.Stage(ctx, dumpDir, j.plan, j.env.Tools); err != nil {
+	unread, err := dumps.Stage(ctx, dumpDir, j.env.FSRoot, j.plan, j.env.Tools)
+	if err != nil {
 		return nil, err
 	}
-	var extra []string
-	if j.plan.DSMConfig || j.plan.Postgres {
-		extra = []string{dumpDir}
+	for _, u := range unread {
+		j.logf("ACL dump: %s", u)
 	}
 	if err := j.restic.Unlock(ctx); err != nil {
 		return nil, err
 	}
-	sum, err := j.restic.Backup(ctx, j.plan, extra, func() {
+	sum, err := j.restic.Backup(ctx, j.plan, []string{dumpDir}, func() {
 		if err := j.lock.Touch(); err != nil {
 			j.logf("progress: %v", err)
 		}

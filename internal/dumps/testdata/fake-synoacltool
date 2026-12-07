@@ -1,0 +1,10 @@
+#!/bin/sh
+# Test double for synoacltool -get-archive: the bits depend on the path's name. Like the
+# real one it exits 0 when the path is not found.
+[ "$1" = -get-archive ] && [ $# -eq 2 ] || { echo "bad args: $*" >&2; exit 2; }
+case "$(basename "$2")" in
+share) echo "Archive: has_ACL,is_support_ACL " ;;
+own) echo "Archive: is_inherit,has_ACL,is_support_ACL " ;;
+empty) echo "Archive: is_support_ACL " ;;
+*) echo "(synoacltool.c, 145)Path not found" ;;
+esac

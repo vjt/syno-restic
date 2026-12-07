@@ -44,7 +44,7 @@ func exists(path string) bool {
 func TestStageAll(t *testing.T) {
 	dir := filepath.Join(t.TempDir(), "dumps", "p1")
 	p := &config.Plan{ID: "p1", DSMConfig: true, Postgres: true}
-	if err := Stage(context.Background(), dir, p, tools(t)); err != nil {
+	if _, err := Stage(context.Background(), dir, "/", p, tools(t)); err != nil {
 		t.Fatal(err)
 	}
 	if got := read(t, filepath.Join(dir, "dsm-config.dss")); got != "dss-export\n" {
@@ -82,7 +82,7 @@ func TestStageReplacesExistingDump(t *testing.T) {
 		}
 	}
 	p := &config.Plan{ID: "p1", DSMConfig: true}
-	if err := Stage(context.Background(), dir, p, tools(t)); err != nil {
+	if _, err := Stage(context.Background(), dir, "/", p, tools(t)); err != nil {
 		t.Fatal(err)
 	}
 	if got := read(t, filepath.Join(dir, "dsm-config.dss")); got != "dss-export\n" {
@@ -98,7 +98,7 @@ func TestStageRemovesWhatThePlanDoesNotAsk(t *testing.T) {
 		}
 	}
 	p := &config.Plan{ID: "p1", DSMConfig: true, Postgres: false}
-	if err := Stage(context.Background(), dir, p, tools(t)); err != nil {
+	if _, err := Stage(context.Background(), dir, "/", p, tools(t)); err != nil {
 		t.Fatal(err)
 	}
 	if exists(filepath.Join(dir, "postgres.sql")) {
@@ -109,7 +109,7 @@ func TestStageRemovesWhatThePlanDoesNotAsk(t *testing.T) {
 	}
 
 	// nothing asked: all three go
-	if err := Stage(context.Background(), dir, &config.Plan{ID: "p1"}, tools(t)); err != nil {
+	if _, err := Stage(context.Background(), dir, "/", &config.Plan{ID: "p1"}, tools(t)); err != nil {
 		t.Fatal(err)
 	}
 	for _, f := range []string{"dsm-config.dss", "postgres.sql", "packages.txt"} {
@@ -123,7 +123,7 @@ func TestStageToolFailure(t *testing.T) {
 	dir := t.TempDir()
 	tl := tools(t)
 	tl.Su = "/nonexistent/su"
-	err := Stage(context.Background(), dir, &config.Plan{ID: "p1", Postgres: true}, tl)
+	_, err := Stage(context.Background(), dir, "/", &config.Plan{ID: "p1", Postgres: true}, tl)
 	if err == nil {
 		t.Fatal("a failing pg_dumpall must fail Stage")
 	}

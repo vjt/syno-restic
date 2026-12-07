@@ -154,6 +154,7 @@ func runPlan(args []string, stderr io.Writer) int {
 			Synoconfbkp: "/usr/syno/bin/synoconfbkp",
 			Su:          "/bin/su",
 			PackagesDir: "/var/packages",
+			Synoacltool: "/usr/syno/bin/synoacltool",
 		},
 		Mounts: func() (io.Reader, error) {
 			f, err := os.Open("/proc/mounts")

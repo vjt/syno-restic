@@ -156,6 +156,9 @@ So before each backup the engine walks the sources, leaving out what restic leav
   (inheritance turned off);
 - `error "<path>" "<message>"`: a path the walk could not read. The run's log names it too; the backup goes on.
 
+The walk reads the metadata of every path once more, as restic does after it: on a two-core NAS with 1.2 million
+paths it takes 21 to 23 minutes, mostly waiting on the disk.
+
 Inherited entries need no record: DSM computes them from the parent. Not recorded: the archive bits of any other
 path, such as `is_read_only` on a file with no entries of its own, since reading them takes a `synoacltool` per path.
 

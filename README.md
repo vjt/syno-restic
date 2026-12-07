@@ -134,8 +134,37 @@ A run backs up the sources, then forgets the snapshots beyond the plan's retenti
   and is usually better left out.
 - Only this NAS's snapshots tagged with this plan are ever forgotten, so several plans, or several NASes, can share
   one repository.
-- DSM's configuration and the PostgreSQL dump are written to `/volumeN/@syno-restic/dumps/<id>/` before the backup
-  and backed up with the sources.
+- DSM's configuration, the PostgreSQL dump and the ACL dump (below) are written to
+  `/volumeN/@syno-restic/dumps/<id>/` before the backup and backed up with the sources.
+
+### What restic does not keep
+
+restic keeps each file's data, owner, POSIX mode, times and extended attributes. On DSM the extended attributes
+include a path's own ACL entries (`system.syno_acl_self`), but two things DSM's ACLs depend on are kept elsewhere:
+
+- **the archive bits**: whether a path inherits its parent's entries, and whether it has entries of its own
+  (`synoacltool -get-archive`);
+- **which paths are in Linux mode**: no ACL, only the POSIX mode, as a `chmod` over SSH leaves them.
+
+So before each backup the engine walks the sources, leaving out what restic leaves out, and writes
+`dumps/<id>/syno-acl.txt`, which the backup carries. It holds, one line each, with paths in Go's quoted form:
+
+- `share "<path>" acl|linux`: the shared folder (or `@appconf`, `@appdata`, `@apphome`) of each source, and its mode;
+- `linux "<path>"` or `acl "<path>"`: a path whose mode differs from its parent's. The paths under it have its
+  mode unless they have a line of their own: a tree copied in over SSH takes one line, not one per file;
+- `archive "<path>" <bits>`: the archive bits of a path with ACL entries of its own, or with none at all
+  (inheritance turned off);
+- `error "<path>" "<message>"`: a path the walk could not read. The run's log names it too; the backup goes on.
+
+Inherited entries need no record: DSM computes them from the parent. Not recorded: the archive bits of any other
+path, such as `is_read_only` on a file with no entries of its own, since reading them takes a `synoacltool` per path.
+
+**Restoring.** `restic restore` writes the extended attributes, then calls `chmod`, and on DSM a `chmod` puts the
+path in Linux mode. Every restored file and folder comes back without its ACL and with its recorded POSIX mode,
+in a shared folder often `000`: only root can open it. A restore with `--target /` also rewrites the folders above
+the restored paths, the shared folder's root included, which can lock every user out of the share: restore into a
+separate folder, never in place. Putting the ACLs back from `syno-acl.txt` is not done yet; until it is, a restored
+path needs its permissions set again in File Station.
 
 ## The recovery kit
 
@@ -249,7 +278,7 @@ runs or writes anything in a directory the package's user can write.
   etc/<id>/rclone.sha256            600   which copy rclone.conf was written from
   cache/  tmp/                      700   restic's cache, TMPDIR of restic and rclone
   run/                              700   <id>.lock, <id>.progress
-  dumps/<id>/                       700   DSM configuration and PostgreSQL dumps, staged before a backup
+  dumps/<id>/                       700   DSM configuration, PostgreSQL and ACL dumps, staged before a backup
   runs/<id>/<UTC>.json              600   one record per run (the last 60 are kept)
   logs/<id>/<UTC>.log               600   one log per run (the last 60 are kept)
 ```

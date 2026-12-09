@@ -12,6 +12,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"strings"
+	"syscall"
 	"testing"
 	"time"
 
@@ -278,6 +279,34 @@ func TestBackupHappyPath(t *testing.T) {
 		t.Errorf("tmp dir: %v, %v", fi, err)
 	}
 	f.lockFree(t)
+}
+
+// The ACL dump is always staged and backed up, read under FSRoot; a path it
+// cannot read is named in the log, and the backup goes on.
+func TestBackupACLDump(t *testing.T) {
+	f := newFixture(t)
+	f.bundle.Plan.DSMConfig = false
+	f.env.Tools.Probe = func(p string) (dumps.ACL, error) {
+		if p == filepath.Join(f.env.FSRoot, "volume1", "share", "file") {
+			return dumps.ACL{}, syscall.EIO
+		}
+		return dumps.ACL{Linux: true}, nil
+	}
+	if rc := Backup(context.Background(), f.env, "p1"); rc != 0 {
+		t.Fatalf("rc = %d, stderr %q", rc, f.stderr)
+	}
+	calls := f.resticCalls(t)
+	if len(calls) != 3 || !strings.Contains(calls[1], filepath.Join(f.env.Root, "dumps", "p1")) {
+		t.Errorf("backup call does not carry the dumps dir: %q", calls)
+	}
+	b, err := os.ReadFile(filepath.Join(f.env.Root, "dumps", "p1", "syno-acl.txt"))
+	if err != nil || !strings.Contains(string(b), `share "/volume1/share" linux`) ||
+		!strings.Contains(string(b), `error "/volume1/share/file"`) {
+		t.Errorf("ACL dump = %q, %v", b, err)
+	}
+	if got := f.logText(t); !strings.Contains(got, "ACL dump: /volume1/share/file: input/output error") {
+		t.Errorf("log does not name the unread path: %q", got)
+	}
 }
 
 func TestBackupResticFailure(t *testing.T) {

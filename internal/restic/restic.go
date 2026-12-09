@@ -152,10 +152,7 @@ func (r *Restic) Backup(ctx context.Context, plan *config.Plan, extra []string, 
 	// Group by host and tags, not restic's default host and paths: one parent chain
 	// per plan, so a changed source list or staging dir does not re-read every file.
 	args := []string{"backup", "--json", "--tag", "plan:" + plan.ID, "--group-by", "host,tags", "--exclude-caches"}
-	for _, e := range fixedExcludes {
-		args = append(args, "--exclude", e)
-	}
-	for _, e := range plan.Excludes {
+	for _, e := range excludes(plan) {
 		args = append(args, "--exclude", e)
 	}
 	args = append(args, limitArgs(plan)...)

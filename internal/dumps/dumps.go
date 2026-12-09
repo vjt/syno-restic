@@ -1,5 +1,6 @@
 // Package dumps stages the files a backup carries besides the user's data:
-// the DSM configuration export, a Postgres dump and the package list.
+// the DSM configuration export, a Postgres dump, the package list and what
+// restic does not keep of DSM's ACLs.
 package dumps
 
 import (
@@ -17,7 +18,9 @@ import (
 
 // Tools locates the programs and directories Stage reads from.
 type Tools struct {
-	Synoconfbkp, Su, PackagesDir string
+	Synoconfbkp, Su, PackagesDir, Synoacltool string
+	// Probe reads a path's ACL state; nil reads the xattrs (probeXattr).
+	Probe func(path string) (ACL, error)
 }
 
 const (
@@ -27,10 +30,12 @@ const (
 )
 
 // Stage writes into dir the dumps the plan asks for and removes the ones it
-// does not, so a plan that stopped asking never ships an old dump.
-func Stage(ctx context.Context, dir string, plan *config.Plan, t Tools) error {
+// does not, so a plan that stopped asking never ships an old dump. The ACL dump
+// is always written; the plan's sources are read under fsRoot. It returns the
+// paths whose ACL state could not be read, which the dump records as errors.
+func Stage(ctx context.Context, dir, fsRoot string, plan *config.Plan, t Tools) ([]string, error) {
 	if err := os.MkdirAll(dir, 0o700); err != nil {
-		return fmt.Errorf("dumps: %w", err)
+		return nil, fmt.Errorf("dumps: %w", err)
 	}
 	wanted := map[string]bool{dssFile: plan.DSMConfig, sqlFile: plan.Postgres, pkgFile: plan.DSMConfig}
 	for name, want := range wanted {
@@ -38,23 +43,23 @@ func Stage(ctx context.Context, dir string, plan *config.Plan, t Tools) error {
 			continue
 		}
 		if err := os.Remove(filepath.Join(dir, name)); err != nil && !os.IsNotExist(err) {
-			return fmt.Errorf("dumps: %w", err)
+			return nil, fmt.Errorf("dumps: %w", err)
 		}
 	}
 	if plan.DSMConfig {
 		if err := stageDSMConfig(ctx, dir, t); err != nil {
-			return err
+			return nil, err
 		}
 		if err := stagePackages(dir, t); err != nil {
-			return err
+			return nil, err
 		}
 	}
 	if plan.Postgres {
 		if err := stagePostgres(ctx, dir, t); err != nil {
-			return err
+			return nil, err
 		}
 	}
-	return nil
+	return stageACL(ctx, dir, fsRoot, plan, t)
 }
 
 func stageDSMConfig(ctx context.Context, dir string, t Tools) error {

@@ -30,6 +30,19 @@ You need DSM 7.2, a local administrator account, and a Google account or an SFTP
 3. Open **syno-restic** from DSM's main menu, logged in as a local administrator. Nobody else gets in: users of a
    domain or LDAP directory, administrators included, get the message «Local administrators only» (see «Trust»).
 
+### Installing needs internet
+
+The `.spk` carries the engine (`syno-restic`) and the interface, not restic and rclone. When DSM installs or upgrades
+the package, the package's scripts download restic 0.20.0 and rclone 1.76.0 for the NAS's architecture from their
+GitHub releases and check each against two SHA-256 digests the package carries: the release archive's (the one
+upstream publishes, committed in `tools/bins.sha256`), then the program's (the one `ui/engine.json` names). The NAS
+must therefore reach github.com to install or upgrade the package; it needs internet anyway to back up to Google
+Drive. An upgrade that keeps the same restic and rclone reuses the installed ones and downloads nothing.
+
+When a download fails or does not match, the script that ran it fails and DSM shows its message: an upgrade stops
+before the installed version is touched, and an install never leaves an unchecked program in place. Install again
+once the NAS is online. The scripts use DSM's own `curl`, `sha256sum`, `bzip2` and `unzip` (or `7z` for either).
+
 ## Approve the engine
 
 The backups run as root, and root never runs anything from the package's own directories: DSM lets the package's
@@ -432,6 +445,9 @@ its own). restic takes an exclusive lock and stores each tagged snapshot again u
 The engine is a Go binary (`cmd/syno-restic`), also the package's API (a CGI); the page is plain ES modules in
 `ui/`, with no dependencies and no build step. Tests run in GitHub Actions: `tools/ci-test.sh` pushes the current
 branch and waits for the run on that commit. `node tools/preview.mjs` serves the page with fixture data on
-`http://127.0.0.1:8765/webman/3rdparty/syno-restic/index.html`.
+`http://127.0.0.1:8765/webman/3rdparty/syno-restic/index.html`. CI keeps the packages of a run on `main` (7 days)
+or on a tag (1 day) as the artifacts `spk-amd64` and `spk-arm64`; any other branch or pull request builds and
+checks them and uploads nothing. `tools/fetch-bins.sh <amd64|arm64> <dir>` downloads the pinned restic and rclone,
+checked, for local use.
 
 MIT licensed.

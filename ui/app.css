@@ -332,8 +332,10 @@ textarea {
   font: var(--mono);
 }
 
+/* A path or an address goes to a new line at its separators (dom.js breakable). break-word, not anywhere: a
+   table's column stays as wide as the longest name, and a name is cut only when it is longer than the line. */
 code {
-  overflow-wrap: anywhere;
+  overflow-wrap: break-word;
 }
 
 .digests {
@@ -602,6 +604,11 @@ ul.chosen li {
   justify-content: space-between;
   padding: 4px 0;
   overflow-wrap: anywhere;
+}
+
+/* The path may get narrower than its longest name: then the name is cut, and the row stays on the screen. */
+ul.chosen li code {
+  min-width: 0;
 }
 
 ul.chosen li + li {

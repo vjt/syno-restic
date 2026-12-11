@@ -3,7 +3,7 @@
 // itself. The logic is ui/lib/plans.js's. The list is read again once a wizard or a dialog over it closes, never
 // while one is open.
 
-import { button, errorText, h, keepOpenWhileBusy, note, saveFile, sleep } from "../lib/dom.js";
+import { button, code, errorText, h, keepOpenWhileBusy, note, saveFile, sleep } from "../lib/dom.js";
 import {
   approvePlan,
   deletePlan,
@@ -97,7 +97,7 @@ export function mountPlans(el, ctx) {
       "tr",
       {},
       cell("name", {}, entry.plan.name),
-      cell("where", {}, h("code", {}, shown.where)),
+      cell("where", {}, code(shown.where)),
       cell(
         "state",
         {},

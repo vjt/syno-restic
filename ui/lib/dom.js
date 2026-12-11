@@ -34,6 +34,22 @@ export function h(tag, attrs = {}, ...children) {
   return el;
 }
 
+/**
+ * `text` cut after each run of `:` and `/`, the separators of a path or an address: "offsite:backups/nas" is
+ * "offsite:", "backups/", "nas". A separator at the very start stays with the name after it.
+ */
+export const segments = (text) => String(text).match(/^[:/]*[^:/]*[:/]+|[^:/]*[:/]+|[^:/]+$/g) ?? [];
+
+/**
+ * `text` as an element's children, with a place to go to a new line (`wbr`) between its segments and nowhere else:
+ * a path or an address wraps at its separators, and a name is cut only when it is longer than the whole line
+ * (app.css gives `code` and the lists' cells `overflow-wrap: break-word`).
+ */
+export const breakable = (text) => segments(text).flatMap((part, i) => (i ? [h("wbr"), part] : [part]));
+
+/** A path or an address shown as code, wrapping at its separators. */
+export const code = (text) => h("code", {}, breakable(text));
+
 /** A line of text; `kind` is "error" or "warn". */
 export const note = (text, kind = "") => h("p", { class: kind ? `message ${kind}` : "message" }, text);
 

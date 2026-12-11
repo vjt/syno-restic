@@ -2,7 +2,7 @@
 // up, rules, schedule), then the save and the approval of the plan's task [pin]. Next waits until saveKeys reports
 // nothing of the step on screen; Save waits until it reports nothing at all. The logic is ui/lib/wizard.js's.
 
-import { button, errorText, h, keepOpenWhileBusy, note, saveFile } from "../lib/dom.js";
+import { button, code, errorText, h, keepOpenWhileBusy, note, saveFile } from "../lib/dom.js";
 import { draftFromPlan, emptyDraft, slug } from "../lib/plan.js";
 import { describe } from "../lib/schedule.js";
 import {
@@ -383,7 +383,7 @@ export function openWizard(ctx, entry, task) {
       else dirs = h("ul", { class: "dirs" }, browse.dirs.map((d) => h("li", {}, button(d.name, () => walkInto(d)))));
       return [
         pick,
-        h("p", {}, h("code", {}, here.path)),
+        h("p", {}, code(here.path)),
         dirs,
         buttons(
           browse.trail.length > 1 && button(t("wizard.inside.up"), () => walk(browse.trail.slice(0, -1))),
@@ -431,7 +431,7 @@ export function openWizard(ctx, entry, task) {
       return h(
         "ul",
         { class: "chosen" },
-        draft.sources.map((s) => h("li", {}, h("code", {}, s), button(t("button.remove"), () => toggleSource(s)))),
+        draft.sources.map((s) => h("li", {}, code(s), button(t("button.remove"), () => toggleSource(s)))),
       );
     }
 

@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import * as dom from "../ui/lib/dom.js";
-import { errorText } from "../ui/lib/dom.js";
+import { errorText, segments } from "../ui/lib/dom.js";
 import { ApiError } from "../ui/lib/api.js";
 import { DsmError } from "../ui/lib/dsm.js";
 import { STRINGS, setLang, t } from "../ui/lib/i18n.js";
@@ -195,4 +195,20 @@ test("keepOpenWhileBusy: a refused Escape leaves no mark: the next close, once n
   dialog.escape({ cancelable: true });
   dialog.deliver();
   assert.deepEqual([dialog.reopened, state.removed], [0, 1]);
+});
+
+test("a path or an address is cut after its separators and nowhere inside a name", () => {
+  const cases = {
+    "offsite:backups/nas": ["offsite:", "backups/", "nas"],
+    "/volume1/docs/2026": ["/volume1/", "docs/", "2026"],
+    "sftp://host:22/backups/": ["sftp://", "host:", "22/", "backups/"],
+    "backup@nas.example.org:22": ["backup@nas.example.org:", "22"],
+    "a-name-without-separators": ["a-name-without-separators"],
+    "/": ["/"],
+    "": [],
+  };
+  for (const [text, want] of Object.entries(cases)) {
+    assert.deepEqual(segments(text), want, text);
+    assert.equal(segments(text).join(""), text, "nothing lost");
+  }
 });

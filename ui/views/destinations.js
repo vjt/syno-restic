@@ -4,7 +4,7 @@
 // No secret is ever put into a field; once a save went through, the secrets' fields are emptied and the form removed.
 
 import { ApiError } from "../lib/api.js";
-import { errorText, h, note } from "../lib/dom.js";
+import { breakable, errorText, h, note } from "../lib/dom.js";
 
 const GUIDE = "https://github.com/vjt/syno-restic/blob/main/docs/google-drive.md";
 // The API's rule for a name (remote.ValidName), for the browser's own check; `-` escaped for the `v` flag.
@@ -158,7 +158,7 @@ export function mountDestinations(el, ctx) {
       {},
       cell("name", dest.name),
       cell("type", TYPES.includes(dest.type) ? t(`dest.type.${dest.type}`) : dest.type),
-      cell("settings", describeOptions(dest, t), dest.public_key && publicKey(dest.public_key)),
+      cell("settings", breakable(describeOptions(dest, t)), dest.public_key && publicKey(dest.public_key)),
       cell("plans", dest.plans?.length ? dest.plans.join(", ") : t("dest.plans_none")),
       h(
         "td",

@@ -87,7 +87,8 @@ SFTP, and lets the community add the rest.
   installing needs internet; an upgrade reuses the installed ones when the pins have not changed. Why: carried,
   they made every push upload them twice per architecture as CI artifacts (package and engine tarball). Since
   2026-12-11 restic is vjt/restic-synology's build (restic 0.20.0 with one patch that records DSM's ACL archive bits
-  and restores DSM's ACLs after chmod); rclone stays upstream's.
+  and restores DSM's ACLs after chmod); rclone stays upstream's. Since 0.2.8 that build is 0.20.0-syno.2, which also
+  stores, for a path with a DSM ACL, a POSIX mode whose owner part holds what the ACL allows (README «DSM's ACLs»).
   - `syno-restic api` — answers the web API (DSM WebAPI worker or CGI, decided by the first milestone).
   - `syno-restic run backup <plan>` / `run restore <job>` / `run prune <plan>` / `run check <plan>` — what the
     root tasks execute.

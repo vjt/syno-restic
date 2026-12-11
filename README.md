@@ -1,3 +1,5 @@
+![syno-restic](docs/cover.jpg)
+
 # syno-restic
 
 A Synology DSM 7 package that replaces Hyper Backup with [restic]: backup plans, schedule, destinations and

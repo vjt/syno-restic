@@ -112,7 +112,7 @@ function copyButton(source, t) {
 /** Draws the section: the list, read from the API; the add buttons; the place for a form, and for outcomes. */
 export function mountDestinations(el, ctx) {
   const { api, t } = ctx;
-  const list = h("div", {}, h("p", {}, t("dest.loading")));
+  const list = h("div", { class: "list" }, h("p", {}, t("dest.loading")));
   const report = h("div", { class: "report", role: "status" });
   const slot = h("div");
   el.replaceChildren(
@@ -133,7 +133,7 @@ export function mountDestinations(el, ctx) {
   async function load() {
     try {
       const { destinations = [] } = await api.call("destinations.list");
-      list.replaceChildren(destinations.length ? table(destinations) : h("p", {}, t("dest.none")));
+      list.replaceChildren(destinations.length ? table(destinations) : note(t("dest.none"), "empty"));
     } catch (err) {
       list.replaceChildren(note(t("dest.load_failed", { error: errorText(err) }), "error"));
     }
@@ -151,19 +151,25 @@ export function mountDestinations(el, ctx) {
 
   function row(dest) {
     const test = h("button", { type: "button", onclick: () => onTest(dest.name, test) }, t("button.test"));
+    // Each cell names its column: a narrow screen shows the row as a card, the names above the values.
+    const cell = (col, ...children) => h("td", { "data-label": t(`dest.col.${col}`) }, ...children);
     return h(
       "tr",
       {},
-      h("td", {}, dest.name),
-      h("td", {}, TYPES.includes(dest.type) ? t(`dest.type.${dest.type}`) : dest.type),
-      h("td", {}, describeOptions(dest, t), dest.public_key && publicKey(dest.public_key)),
-      h("td", {}, dest.plans?.length ? dest.plans.join(", ") : t("dest.plans_none")),
+      cell("name", dest.name),
+      cell("type", TYPES.includes(dest.type) ? t(`dest.type.${dest.type}`) : dest.type),
+      cell("settings", describeOptions(dest, t), dest.public_key && publicKey(dest.public_key)),
+      cell("plans", dest.plans?.length ? dest.plans.join(", ") : t("dest.plans_none")),
       h(
         "td",
         { class: "actions" },
-        test,
-        h("button", { type: "button", onclick: () => openForm(dest.type, dest) }, t("button.edit")),
-        h("button", { type: "button", onclick: () => onDelete(dest.name) }, t("button.delete")),
+        h(
+          "div",
+          {},
+          test,
+          h("button", { type: "button", onclick: () => openForm(dest.type, dest) }, t("button.edit")),
+          h("button", { type: "button", class: "danger", onclick: () => onDelete(dest.name) }, t("button.delete")),
+        ),
       ),
     );
   }

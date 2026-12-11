@@ -193,20 +193,35 @@ any other path, such as `is_read_only` on a file with no entries of its own, sin
 **Restoring.** `restic restore` writes the extended attributes, then calls `chmod`, and on DSM a `chmod` puts the
 path in Linux mode: it clears the ACL bits and deletes `system.syno_acl_self`. restic-synology then writes
 `system.syno_acl_self` back and sets the recorded ACL bits again, keeping the path's other archive bits: each file
-and folder comes back with the ACL it had, as `synoacltool` and SMB clients read it, and a path that was in Linux
-mode comes back in Linux mode. That takes restic-synology run as root on a DSM NAS, restoring into a shared folder,
-and a snapshot it took (syno-restic 0.2.7 and later). Elsewhere it says so once and restores as upstream restic
-does: on a computer that is not a DSM NAS («not a Synology DSM kernel»), and into a folder whose file system has no
-DSM ACLs.
+and folder comes back with the ACL it had, as `synoacltool`, SMB clients and File Station read it, and a path that
+was in Linux mode comes back in Linux mode. That takes restic-synology run as root on a DSM NAS, restoring into a
+shared folder, and a snapshot it took (syno-restic 0.2.7 and later). Elsewhere it says so once and restores as
+upstream restic does: on a computer that is not a DSM NAS («not a Synology DSM kernel»), and into a folder whose
+file system has no DSM ACLs.
 
 Without restic-synology, or from an older snapshot, every restored file and folder comes back without its ACL and
 with its recorded POSIX mode, in a shared folder often `000`: only root can open it. Upstream restic also prints
 one warning about the unrecognized generic attribute `synology.archive_bits`, and restores the data all the same.
 Putting the ACLs back from `syno-acl.txt` is not done; such a path needs its permissions set again in File Station.
 
-A restore with `--target /` also rewrites the folders above the restored paths, `/volumeN` and the shared folder's
-root included. With upstream restic or an older snapshot that can lock every user out of the share, and it has not
-been tested with restic-synology on the package's snapshots: restore into a separate folder, never in place.
+**Restoring in place.** The package's snapshots hold absolute paths (`/volumeN/<share>/...`), so a restore in place
+is `--target /`. A restore also writes back every folder above what it restores, as the snapshot has it: the
+shared folder's root and `/volumeN` included, with their owner, mode, times and extended attributes, and with
+restic-synology their ACL. With restic-synology, run as root on the NAS, and a snapshot it took, restoring in place
+is safe. Tested on DSM 7.2.2 (Intel), on a test shared folder whose every path, root included, a `chmod` had first
+put in Linux mode: a restore of the whole snapshot, of one folder with `--include`, and of a snapshot of two
+subfolders each brought back every path's ACL entries, archive bits, mode, owner and mtime, the root's included,
+and left `/volume1`'s own metadata as it was. Two things to know:
+
+- the folders above the restored paths get the ACL they had in the snapshot, so a permission changed on the share
+  since then is undone. To leave `/volumeN` itself alone, restore the snapshot's volume folder onto the volume:
+  `restic restore <snapshot>:/volumeN --target /volumeN --include /<share>/<folder>`;
+- name what to restore with `--include`: a whole snapshot also holds the packages' folders (`@appconf`,
+  `@appdata`, `@apphome`) and syno-restic's dumps, and writes them over the live ones.
+
+With upstream restic, or from a snapshot taken before syno-restic 0.2.7, never restore in place: in the same test
+the share's root came back in Linux mode with its recorded mode, `000` as DSM creates a shared folder, and no ACL,
+and every path below it without its ACL: nobody but root can open the share. Restore into a separate folder instead.
 
 ## The recovery kit
 
@@ -222,7 +237,8 @@ Any restic reads the backups and restores their data, but only restic-synology, 
 DSM's ACLs back (see «Restoring»). On the NAS, run the kit's commands with the package's copy,
 `/volumeN/@syno-restic/bin/restic`; on a new NAS, take the `.bz2` for its architecture from the [restic-synology
 releases](https://github.com/vjt/restic-synology/releases). restic from restic.net, or a restore on any other
-computer, gives the files back without their DSM ACLs.
+computer, gives the files back without their DSM ACLs. The kit says the same below its commands, and that a restore
+in place (`--target /`) takes restic-synology and a snapshot it took (see «Restoring in place»).
 
 ## The plan list and «Waiting for approval»
 

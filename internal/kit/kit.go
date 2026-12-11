@@ -26,6 +26,21 @@ func Text(b *config.Bundle, version string, now time.Time) string {
 	w.WriteString("----- end -----\n\n")
 	w.WriteString("Save the block above as rclone.conf next to where you run these (restic and rclone installed), then:\n\n")
 	fmt.Fprintf(&w, "RCLONE_CONFIG=rclone.conf restic -r %s snapshots\n", repo)
-	fmt.Fprintf(&w, "RCLONE_CONFIG=rclone.conf restic -r %s restore latest --target ./restored\n", repo)
+	fmt.Fprintf(&w, "RCLONE_CONFIG=rclone.conf restic -r %s restore latest --target ./restored\n\n", repo)
+	w.WriteString(aclNote)
 	return w.String()
 }
+
+// aclNote says which restic brings DSM's ACLs back (README, «DSM's ACLs»). Upstream restic restores the data and
+// then the recorded POSIX mode, which on DSM drops the path's ACL; the package's restic writes the ACL back.
+const aclNote = `Any restic restores the files. Only restic-synology, run as root on a Synology NAS, also restores DSM's ACLs
+(who may open what), from snapshots taken by syno-restic 0.2.7 or later. On the NAS it is the package's
+/volumeN/@syno-restic/bin/restic; on a new NAS take the .bz2 for its architecture from
+https://github.com/vjt/restic-synology/releases. Upstream restic (restic.net), or a restore on another computer,
+gives the files back without their ACLs and with the POSIX mode recorded in the snapshot: in a shared folder
+usually 000, which only root can open.
+
+Restore in place (--target /) only with restic-synology and a snapshot it took: a restore also writes back the
+folders above what it restores, each shared folder's root included, and any other restic leaves them without
+their ACL, usually with mode 000: then no user can open the share.
+`

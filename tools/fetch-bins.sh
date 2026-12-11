@@ -1,6 +1,7 @@
 #!/bin/sh
 # Downloads the pinned restic and rclone for one architecture, checks them against tools/bins.sha256 (digests
-# committed in this repo, copied once from each release's SHA256SUMS) and unpacks them into <outdir>.
+# committed in this repo, copied once from each release's SHA256SUMS) and unpacks them into <outdir>. restic is
+# vjt/restic-synology's build: restic 0.20.0 with one patch that restores DSM's ACLs (README «DSM's ACLs»).
 # Fails closed: every downloaded file needs exactly one line in the sums file (SUMS, default tools/bins.sha256).
 # With <pins>, also writes there the package's scripts/pins (spk/scripts/bins): one line per program with its
 # archive's digest, its own digest and the archive's URL, which the package downloads and checks when installed.
@@ -11,9 +12,9 @@ out=${2:?usage: tools/fetch-bins.sh <amd64|arm64> <outdir> [<pins>]}
 pins=${3:-}
 cd "$(dirname "$0")/.."
 sums=${SUMS:-$PWD/tools/bins.sha256}
-restic=restic_0.20.0_linux_$arch.bz2
+restic=restic_0.20.0-syno.1_linux_$arch.bz2
 rclone=rclone-v1.76.0-linux-$arch.zip
-restic_url=https://github.com/restic/restic/releases/download/v0.20.0/$restic
+restic_url=https://github.com/vjt/restic-synology/releases/download/v0.20.0-syno.1/$restic
 rclone_url=https://github.com/rclone/rclone/releases/download/v1.76.0/$rclone
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT

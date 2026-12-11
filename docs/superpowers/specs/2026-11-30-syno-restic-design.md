@@ -82,10 +82,12 @@ SFTP, and lets the community add the rest.
 ### Pieces
 
 - `syno-restic` — the Go binary, in the package's `bin/`, next to `restic` and `rclone` (pinned versions). Since
-  2026-12-05 the package does not carry those two: its install and upgrade scripts download them from the
-  upstream releases and check them against the digests the package carries (the archive's and the program's), so
+  2026-12-05 the package does not carry those two: its install and upgrade scripts download them from their
+  releases and check them against the digests the package carries (the archive's and the program's), so
   installing needs internet; an upgrade reuses the installed ones when the pins have not changed. Why: carried,
-  they made every push upload them twice per architecture as CI artifacts (package and engine tarball).
+  they made every push upload them twice per architecture as CI artifacts (package and engine tarball). Since
+  2026-12-11 restic is vjt/restic-synology's build (restic 0.20.0 with one patch that records DSM's ACL archive bits
+  and restores DSM's ACLs after chmod); rclone stays upstream's.
   - `syno-restic api` — answers the web API (DSM WebAPI worker or CGI, decided by the first milestone).
   - `syno-restic run backup <plan>` / `run restore <job>` / `run prune <plan>` / `run check <plan>` — what the
     root tasks execute.

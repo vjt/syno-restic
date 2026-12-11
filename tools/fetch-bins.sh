@@ -12,9 +12,9 @@ out=${2:?usage: tools/fetch-bins.sh <amd64|arm64> <outdir> [<pins>]}
 pins=${3:-}
 cd "$(dirname "$0")/.."
 sums=${SUMS:-$PWD/tools/bins.sha256}
-restic=restic_0.20.0-syno.1_linux_$arch.bz2
+restic=restic_0.20.0-syno.2_linux_$arch.bz2
 rclone=rclone-v1.76.0-linux-$arch.zip
-restic_url=https://github.com/vjt/restic-synology/releases/download/v0.20.0-syno.1/$restic
+restic_url=https://github.com/vjt/restic-synology/releases/download/v0.20.0-syno.2/$restic
 rclone_url=https://github.com/rclone/rclone/releases/download/v1.76.0/$rclone
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT

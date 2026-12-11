@@ -18,13 +18,16 @@ import (
 	"github.com/vjt/syno-restic/internal/restic"
 )
 
-// aclFile records what restic does not keep of DSM's ACLs, for every path the
-// backup stores (README, «What restic does not keep»). restic stores a path's own
+// aclFile records what upstream restic does not keep of DSM's ACLs, for every path
+// the backup stores (README, «DSM's ACLs»). Upstream restic stores a path's own
 // ACL entries, the system.syno_acl_self xattr. It does not store:
 //   - the archive bits (inheritance on or off, has_ACL), which synoacltool reads;
 //   - which paths are in Linux mode (no ACL, only the POSIX mode bits).
 //
 // A restore needs both, as restic's chmod puts every path it restores in Linux mode.
+// The package's restic, restic-synology, records and restores them itself (the
+// synology.archive_bits generic attribute); this file is kept for one release, and
+// is the only record in the snapshots taken with upstream restic.
 //
 // One record per line; paths and messages are quoted as Go quotes strings
 // (strconv.Unquote reads them back, whatever bytes a name holds):

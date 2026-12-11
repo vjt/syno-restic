@@ -1,6 +1,6 @@
 // Package dumps stages the files a backup carries besides the user's data:
 // the DSM configuration export, a Postgres dump, the package list and what
-// restic does not keep of DSM's ACLs.
+// upstream restic does not keep of DSM's ACLs.
 package dumps
 
 import (

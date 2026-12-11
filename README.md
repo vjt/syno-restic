@@ -33,11 +33,15 @@ You need DSM 7.2, a local administrator account, and a Google account or an SFTP
 ### Installing needs internet
 
 The `.spk` carries the engine (`syno-restic`) and the interface, not restic and rclone. When DSM installs or upgrades
-the package, the package's scripts download restic 0.20.0 and rclone 1.76.0 for the NAS's architecture from their
-GitHub releases and check each against two SHA-256 digests the package carries: the release archive's (the one
-upstream publishes, committed in `tools/bins.sha256`), then the program's (the one `ui/engine.json` names). The NAS
-must therefore reach github.com to install or upgrade the package; it needs internet anyway to back up to Google
-Drive. An upgrade that keeps the same restic and rclone reuses the installed ones and downloads nothing.
+the package, the package's scripts download restic 0.20.0-syno.1 and rclone 1.76.0 for the NAS's architecture from
+their GitHub releases and check each against two SHA-256 digests the package carries: the release archive's (the
+one the release publishes, committed in `tools/bins.sha256`), then the program's (the one `ui/engine.json` names).
+That restic is [restic-synology]'s build, restic 0.20.0 with one patch that restores DSM's ACLs (see «DSM's ACLs»);
+rclone is upstream's. The NAS must therefore reach github.com to install or upgrade the package; it needs internet
+anyway to back up to Google Drive. An upgrade that keeps the same restic and rclone reuses the installed ones and
+downloads nothing.
+
+[restic-synology]: https://github.com/vjt/restic-synology
 
 When a download fails or does not match, the script that ran it fails and DSM shows its message: an upgrade stops
 before the installed version is touched, and an install never leaves an unchecked program in place. Install again
@@ -150,17 +154,27 @@ A run backs up the sources, then forgets the snapshots beyond the plan's retenti
 - DSM's configuration, the PostgreSQL dump and the ACL dump (below) are written to
   `/volumeN/@syno-restic/dumps/<id>/` before the backup and backed up with the sources.
 
-### What restic does not keep
+### DSM's ACLs
 
 restic keeps each file's data, owner, POSIX mode, times and extended attributes. On DSM the extended attributes
-include a path's own ACL entries (`system.syno_acl_self`), but two things DSM's ACLs depend on are kept elsewhere:
+include a path's own ACL entries (`system.syno_acl_self`), but two things DSM's ACLs depend on are not among them:
 
 - **the archive bits**: whether a path inherits its parent's entries, and whether it has entries of its own
   (`synoacltool -get-archive`);
 - **which paths are in Linux mode**: no ACL, only the POSIX mode, as a `chmod` over SSH leaves them.
 
-So before each backup the engine walks the sources, leaving out what restic leaves out, and writes
-`dumps/<id>/syno-acl.txt`, which the backup carries. It holds, one line each, with paths in Go's quoted form:
+Upstream restic does not keep them. The package's restic, [restic-synology], does: at backup it records the ACL
+group of each file's and folder's archive bits (`is_read_only`, `is_inherit`, `is_owner_group`, `has_ACL`,
+`is_support_ACL`) in the snapshot, as the generic attribute `synology.archive_bits`. A path in Linux mode has none
+of those bits and gets no attribute, so its entry in the snapshot is the same as upstream restic writes. The
+repository format does not change: upstream restic reads these snapshots and restores their data (see «Restoring»).
+Tested on DSM 7.2 with an Intel NAS; on ARM its DSM system calls are taken from Synology's GPL kernel source and
+have never run.
+
+The engine still writes its own record too, kept for one release: the snapshots syno-restic 0.2.6 and earlier took
+with upstream restic have only that one. Before each backup the engine walks the sources, leaving out what restic
+leaves out, and writes `dumps/<id>/syno-acl.txt`, which the backup carries. It holds, one line each, with paths in
+Go's quoted form:
 
 - `share "<path>" acl|linux`: the shared folder (or `@appconf`, `@appdata`, `@apphome`) of each source, and its mode;
 - `linux "<path>"` or `acl "<path>"`: a path whose mode differs from its parent's. The paths under it have its
@@ -172,15 +186,27 @@ So before each backup the engine walks the sources, leaving out what restic leav
 The walk reads the metadata of every path once more, as restic does after it: on a two-core NAS with 1.2 million
 paths it takes 21 to 23 minutes, mostly waiting on the disk.
 
-Inherited entries need no record: DSM computes them from the parent. Not recorded: the archive bits of any other
-path, such as `is_read_only` on a file with no entries of its own, since reading them takes a `synoacltool` per path.
+Inherited entries need no record: DSM computes them from the parent. `syno-acl.txt` leaves out the archive bits of
+any other path, such as `is_read_only` on a file with no entries of its own, since reading them takes a
+`synoacltool` per path; restic-synology records them.
 
 **Restoring.** `restic restore` writes the extended attributes, then calls `chmod`, and on DSM a `chmod` puts the
-path in Linux mode. Every restored file and folder comes back without its ACL and with its recorded POSIX mode,
-in a shared folder often `000`: only root can open it. A restore with `--target /` also rewrites the folders above
-the restored paths, the shared folder's root included, which can lock every user out of the share: restore into a
-separate folder, never in place. Putting the ACLs back from `syno-acl.txt` is not done yet; until it is, a restored
-path needs its permissions set again in File Station.
+path in Linux mode: it clears the ACL bits and deletes `system.syno_acl_self`. restic-synology then writes
+`system.syno_acl_self` back and sets the recorded ACL bits again, keeping the path's other archive bits: each file
+and folder comes back with the ACL it had, as `synoacltool` and SMB clients read it, and a path that was in Linux
+mode comes back in Linux mode. That takes restic-synology run as root on a DSM NAS, restoring into a shared folder,
+and a snapshot it took (syno-restic 0.2.7 and later). Elsewhere it says so once and restores as upstream restic
+does: on a computer that is not a DSM NAS («not a Synology DSM kernel»), and into a folder whose file system has no
+DSM ACLs.
+
+Without restic-synology, or from an older snapshot, every restored file and folder comes back without its ACL and
+with its recorded POSIX mode, in a shared folder often `000`: only root can open it. Upstream restic also prints
+one warning about the unrecognized generic attribute `synology.archive_bits`, and restores the data all the same.
+Putting the ACLs back from `syno-acl.txt` is not done; such a path needs its permissions set again in File Station.
+
+A restore with `--target /` also rewrites the folders above the restored paths, `/volumeN` and the shared folder's
+root included. With upstream restic or an older snapshot that can lock every user out of the share, and it has not
+been tested with restic-synology on the package's snapshots: restore into a separate folder, never in place.
 
 ## The recovery kit
 
@@ -191,6 +217,12 @@ backups and nothing can recover it: keep the kit off the NAS (a password manager
 for it before a new plan is saved, and again whenever the destination, the folder or the password change;
 **Recovery kit** in the plan list downloads it again. Until milestone 4 brings restores to the page, the kit's
 commands are the way back.
+
+Any restic reads the backups and restores their data, but only restic-synology, run as root on a DSM NAS, puts
+DSM's ACLs back (see «Restoring»). On the NAS, run the kit's commands with the package's copy,
+`/volumeN/@syno-restic/bin/restic`; on a new NAS, take the `.bz2` for its architecture from the [restic-synology
+releases](https://github.com/vjt/restic-synology/releases). restic from restic.net, or a restore on any other
+computer, gives the files back without their DSM ACLs.
 
 ## The plan list and «Waiting for approval»
 

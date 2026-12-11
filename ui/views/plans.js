@@ -24,7 +24,7 @@ const COLUMNS = ["name", "where", "state", "next"];
  */
 export function mountPlans(el, ctx) {
   const { api, dsm, t } = ctx;
-  const list = h("div", {}, note(t("plans.loading")));
+  const list = h("div", { class: "list" }, note(t("plans.loading")));
   const report = h("div", { class: "report", role: "status" });
   const create = button(t("plans.new"), () => edit(null, null), { class: "primary", disabled: !ctx.engineCurrent });
   el.replaceChildren(
@@ -47,7 +47,7 @@ export function mountPlans(el, ctx) {
     let shown;
     try {
       const rows = await loadPlans(ctx);
-      shown = rows.length > 0 ? table(rows) : note(t("plans.none"));
+      shown = rows.length > 0 ? table(rows) : note(t("plans.none"), "empty");
     } catch (err) {
       shown = note(t("plans.load_failed", { error: errorText(err) }), "error");
     }
@@ -85,23 +85,28 @@ export function mountPlans(el, ctx) {
     };
     const actions = shown.actions.map(({ name, label, disabled }) => {
       const reason = disabled ? t("plans.engine_first") : null;
-      const b = button(t(label), () => handlers[name](b), { disabled, title: reason });
+      // Approve is what a plan waiting for it needs; Delete cannot be undone.
+      const kind = { approve: "primary", delete: "danger" }[name] ?? null;
+      const b = button(t(label), () => handlers[name](b), { disabled, title: reason, class: kind });
       return b;
     });
+    // Each cell names its column: a narrow screen shows the row as a card, the names above the values.
+    const cell = (col, attrs, ...children) => h("td", { "data-label": t(`plans.col.${col}`), ...attrs }, ...children);
     const names = shown.duplicates.join(", ");
     return h(
       "tr",
       {},
-      h("td", {}, entry.plan.name),
-      h("td", {}, h("code", {}, shown.where)),
-      h(
-        "td",
+      cell("name", {}, entry.plan.name),
+      cell("where", {}, h("code", {}, shown.where)),
+      cell(
+        "state",
         {},
-        shown.state.map((key) => h("div", {}, t(key))),
+        // The state's class is its key's last part (approved, pending, unscheduled, disabled): its colour.
+        shown.state.map((key) => h("div", { class: `state ${key.split(".").pop()}` }, t(key))),
         shown.duplicates.length > 0 && note(t("plans.duplicates", { names }), "warn"),
       ),
-      h("td", {}, shown.nextRun || "—"),
-      h("td", { class: "actions" }, actions),
+      cell("next", { class: "when" }, shown.nextRun || "—"),
+      h("td", { class: "actions" }, h("div", {}, actions)),
     );
   }
 
@@ -192,7 +197,7 @@ function openCleanup(ctx) {
   let busy = false;
   let started = false; // Remove was pressed: something may be gone
   const close = button(t("button.cancel"), () => closeDialog());
-  const remove = button(t("cleanup.remove"), () => answer(true), { class: "primary", hidden: true });
+  const remove = button(t("cleanup.remove"), () => answer(true), { class: "primary danger", hidden: true });
   const dialog = h(
     "dialog",
     { class: "cleanup" },

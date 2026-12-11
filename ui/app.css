@@ -1,15 +1,30 @@
+/* One layout for every width: sections are panels in a column, at most 960px wide. Where a list's rows no longer fit
+   on a line each becomes a card; under 600px (a phone) the dialogs fill the screen with their buttons kept in view;
+   on a phone or any touch screen every control is at least 44px high. */
+
 :root {
   color-scheme: light;
   --fg: #1d2129;
+  --muted: #5c6670;
   --line: #d4dae2;
+  --line-strong: #b8c1cc;
   --accent: #0a72d1;
+  --accent-dark: #075aa6;
+  --accent-bg: #eaf3fc;
   --bg: #fff;
-  --panel: #f5f7fa;
+  --page: #f1f3f6;
+  --panel: #f7f9fb;
+  --ok: #1e7b34;
+  --ok-bg: #e7f5ea;
   --warn-bg: #fff6e0;
   --warn-line: #e8b339;
   --warn-text: #8a5a00;
-  --muted: #5c6670;
   --error: #b3261e;
+  --error-dark: #8f1e18;
+  --error-bg: #fdecea;
+  --radius: 8px;
+  --mono: 12px/1.45 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  --control: 34px;
 }
 
 * {
@@ -20,51 +35,95 @@
   display: none !important;
 }
 
+html {
+  -webkit-text-size-adjust: 100%;
+  text-size-adjust: 100%;
+}
+
 body {
   margin: 0;
-  background: var(--bg);
+  background: var(--page);
   color: var(--fg);
-  font: 13px/1.5 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  font: 14px/1.5 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
 }
 
 main {
   max-width: 960px;
   margin: 0 auto;
-  padding: 16px;
+  padding: 20px 16px 32px;
 }
 
 h1 {
   margin: 0 0 16px;
-  font-size: 20px;
+  font-size: 22px;
+  font-weight: 600;
+  letter-spacing: -0.01em;
 }
 
 h2 {
   margin: 0 0 12px;
-  font-size: 16px;
+  font-size: 17px;
+  font-weight: 600;
 }
 
 h3 {
   margin: 0 0 12px;
-  font-size: 14px;
+  font-size: 15px;
+  font-weight: 600;
 }
 
-section {
-  margin: 0 0 24px;
+p {
+  margin: 0 0 10px;
+}
+
+/* Each section is a panel; an empty one (nothing drawn into it yet) takes no room. */
+main > section {
+  margin: 0 0 16px;
+  padding: 16px 20px 20px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: var(--bg);
+  box-shadow: 0 1px 2px rgb(16 24 40 / 5%);
+}
+
+main > section:empty {
+  display: none;
 }
 
 a {
   color: var(--accent);
 }
 
+:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
 /* The one text shown when the page cannot be used at all. */
 .only {
   max-width: 480px;
   margin: 64px auto;
+  padding: 24px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: var(--bg);
   font-size: 15px;
   text-align: center;
 }
 
-.notice,
+.notice {
+  margin: 0 0 16px;
+  padding: 10px 14px;
+  border: 1px solid var(--error);
+  border-radius: var(--radius);
+  background: var(--error-bg);
+  color: var(--error);
+}
+
+.message {
+  margin: 0 0 8px;
+}
+
 .message.error {
   color: var(--error);
 }
@@ -73,31 +132,80 @@ a {
   color: var(--warn-text);
 }
 
+/* An outcome under a list or a form: a line set apart, coloured by its kind. */
+.report:empty {
+  display: none;
+}
+
+.report {
+  margin: 12px 0 0;
+}
+
+.report > .message,
+div.list > .message.error {
+  padding: 8px 12px;
+  border-left: 3px solid var(--accent);
+  border-radius: 4px;
+  background: var(--accent-bg);
+}
+
+.report > .message.warn {
+  border-color: var(--warn-line);
+  background: var(--warn-bg);
+}
+
+.report > .message.error,
+div.list > .message.error {
+  border-color: var(--error);
+  background: var(--error-bg);
+}
+
+/* Nothing in a list yet: what to do next, in its place. */
+.message.empty {
+  margin: 0;
+  padding: 20px 16px;
+  border: 1px dashed var(--line-strong);
+  border-radius: var(--radius);
+  background: var(--panel);
+  color: var(--muted);
+  text-align: center;
+}
+
 .banner {
   display: flex;
-  gap: 16px;
+  flex-wrap: wrap;
+  gap: 12px 16px;
   align-items: center;
   justify-content: space-between;
   margin: 0 0 16px;
   padding: 12px 16px;
   border: 1px solid var(--warn-line);
-  border-radius: 6px;
+  border-radius: var(--radius);
   background: var(--warn-bg);
 }
 
 .banner p {
+  flex: 1 1 320px;
   margin: 0;
 }
 
 button {
+  min-height: var(--control);
   padding: 6px 14px;
-  border: 1px solid var(--line);
-  border-radius: 4px;
+  border: 1px solid var(--line-strong);
+  border-radius: 6px;
   background: var(--bg);
   color: var(--fg);
   font: inherit;
+  font-weight: 500;
+  line-height: 1.3;
   white-space: nowrap;
   cursor: pointer;
+}
+
+button:hover:not(:disabled) {
+  border-color: var(--accent);
+  background: var(--accent-bg);
 }
 
 button.primary {
@@ -106,31 +214,88 @@ button.primary {
   color: #fff;
 }
 
+button.primary:hover:not(:disabled) {
+  border-color: var(--accent-dark);
+  background: var(--accent-dark);
+}
+
+/* Deletes and removes: red, filled only when the dialog's whole point is that. */
+button.danger {
+  border-color: var(--error);
+  color: var(--error);
+}
+
+button.danger:hover:not(:disabled) {
+  border-color: var(--error);
+  background: var(--error-bg);
+}
+
+button.danger.primary {
+  background: var(--error);
+  color: #fff;
+}
+
+button.danger.primary:hover:not(:disabled) {
+  background: var(--error-dark);
+}
+
 button:disabled {
   opacity: 0.5;
   cursor: default;
 }
 
 input,
-select {
+select,
+textarea {
+  min-height: var(--control);
   padding: 6px 8px;
-  border: 1px solid var(--line);
-  border-radius: 4px;
+  border: 1px solid var(--line-strong);
+  border-radius: 6px;
+  background: var(--bg);
+  color: var(--fg);
   font: inherit;
+}
+
+input[type="checkbox"],
+input[type="radio"] {
+  width: 16px;
+  height: 16px;
+  min-height: 0;
+  margin: 0;
+  accent-color: var(--accent);
+}
+
+input:disabled,
+select:disabled,
+textarea:disabled {
+  background: var(--panel);
+  color: var(--muted);
 }
 
 label {
   display: flex;
   flex-direction: column;
   gap: 4px;
+  font-weight: 500;
 }
 
+label small,
+label.check {
+  font-weight: normal;
+}
+
+/* overflow-x: the buttons' bar reaches into the side padding (below), which WebKit counts as content to scroll to. */
 dialog {
+  --pad-y: 20px;
+  --pad-x: 24px;
   width: min(720px, calc(100vw - 32px));
-  padding: 20px;
+  padding: var(--pad-y) var(--pad-x);
+  overflow-x: hidden;
   border: 1px solid var(--line);
-  border-radius: 8px;
+  border-radius: 10px;
+  background: var(--bg);
   color: var(--fg);
+  box-shadow: 0 12px 32px rgb(16 24 40 / 20%);
 }
 
 dialog.password {
@@ -138,23 +303,46 @@ dialog.password {
 }
 
 dialog::backdrop {
-  background: rgb(0 0 0 / 35%);
+  background: rgb(16 24 40 / 45%);
 }
 
 .buttons {
   display: flex;
+  flex-wrap: wrap;
   gap: 8px;
   justify-content: flex-end;
   margin-top: 16px;
 }
 
-code,
-pre {
-  font: 12px/1.4 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+/* A dialog's own buttons stay in view while what is above them scrolls: stuck to the dialog's bottom edge, over its
+   padding (a sticky box keeps clear of its scroller's padding unless its offset takes it back). */
+dialog > .buttons:last-child,
+dialog > form > .buttons:last-child {
+  position: sticky;
+  bottom: calc(-1 * var(--pad-y));
+  margin: 16px calc(-1 * var(--pad-x)) calc(-1 * var(--pad-y));
+  padding: 12px var(--pad-x) calc(12px + env(safe-area-inset-bottom));
+  border-top: 1px solid var(--line);
+  background: var(--bg);
 }
 
-.digests th {
-  padding-right: 12px;
+code,
+pre,
+textarea {
+  font: var(--mono);
+}
+
+code {
+  overflow-wrap: anywhere;
+}
+
+.digests {
+  border-collapse: collapse;
+}
+
+.digests th,
+.digests td {
+  padding: 4px 12px 4px 0;
   text-align: left;
   vertical-align: top;
 }
@@ -165,18 +353,28 @@ pre {
 
 pre {
   max-height: 40vh;
+  margin: 8px 0;
   overflow: auto;
-  padding: 8px;
+  padding: 8px 10px;
   border: 1px solid var(--line);
-  border-radius: 4px;
+  border-radius: 6px;
   background: var(--panel);
+}
+
+details {
+  margin: 8px 0;
+}
+
+summary {
+  cursor: pointer;
+  color: var(--accent);
 }
 
 /* Destinations: the list, and the form that adds or changes one. */
 .buttons.start {
   align-items: center;
   justify-content: flex-start;
-  margin-top: 8px;
+  margin-top: 12px;
 }
 
 table.list {
@@ -186,20 +384,86 @@ table.list {
 
 table.list th,
 table.list td {
-  padding: 6px 8px;
+  padding: 10px 8px;
   border-bottom: 1px solid var(--line);
   text-align: left;
   vertical-align: top;
-  overflow-wrap: anywhere;
+  overflow-wrap: break-word;
 }
 
+table.list th {
+  padding-top: 6px;
+  padding-bottom: 6px;
+  border-bottom-color: var(--line-strong);
+  color: var(--muted);
+  font-size: 12px;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.03em;
+}
+
+table.list tbody tr:last-child td {
+  border-bottom: 0;
+}
+
+table.list tbody tr:hover {
+  background: var(--panel);
+}
+
+table.list td:first-child {
+  font-weight: 600;
+}
+
+table.list td.when {
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+/* The buttons on one line, the column as narrow as that line. */
 table.list td.actions {
+  width: 1%;
   white-space: nowrap;
   text-align: right;
 }
 
-td.actions button + button {
-  margin-left: 4px;
+td.actions > div {
+  display: inline-flex;
+  gap: 6px;
+}
+
+/* A plan's state: a coloured mark and its text. */
+.state {
+  display: flex;
+  width: fit-content;
+  max-width: 100%;
+  gap: 6px;
+  align-items: baseline;
+  margin: 0 0 4px;
+  padding: 1px 8px;
+  border-radius: 6px;
+  background: var(--panel);
+  color: var(--muted);
+  font-weight: 500;
+}
+
+.state::before {
+  content: "";
+  flex: none;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: currentColor;
+}
+
+.state.approved {
+  background: var(--ok-bg);
+  color: var(--ok);
+}
+
+.state.pending,
+.state.disabled {
+  background: var(--warn-bg);
+  color: var(--warn-text);
 }
 
 form.destination {
@@ -207,7 +471,7 @@ form.destination {
   margin-top: 16px;
   padding: 16px;
   border: 1px solid var(--line);
-  border-radius: 6px;
+  border-radius: var(--radius);
   background: var(--panel);
 }
 
@@ -228,24 +492,23 @@ form.destination fieldset.choice {
 fieldset.choice label {
   flex-direction: row;
   align-items: center;
-  gap: 6px;
+  gap: 8px;
+  font-weight: normal;
 }
 
 legend {
   margin-bottom: 4px;
   padding: 0;
+  font-weight: 500;
 }
 
 small {
   color: var(--muted);
+  font-size: 12px;
 }
 
 textarea {
   width: 100%;
-  padding: 6px 8px;
-  border: 1px solid var(--line);
-  border-radius: 4px;
-  font: 12px/1.4 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
 }
 
 [aria-invalid="true"] {
@@ -262,14 +525,14 @@ td pre {
 
 /* The plan wizard: one step at a time, its fields in a column. */
 dialog.wizard .step {
-  margin: 0 0 12px;
+  margin: -6px 0 16px;
   color: var(--muted);
 }
 
 dialog.wizard fieldset.body {
   display: flex;
   flex-direction: column;
-  gap: 12px;
+  gap: 14px;
   min-width: 0;
   margin: 0;
   padding: 0;
@@ -286,15 +549,20 @@ fieldset.group {
   gap: 6px;
   min-width: 0;
   margin: 0;
-  padding: 8px 12px;
+  padding: 10px 14px 12px;
   border: 1px solid var(--line);
-  border-radius: 4px;
+  border-radius: 6px;
 }
 
 label.check {
   flex-direction: row;
+  flex-wrap: wrap;
   align-items: baseline;
-  gap: 6px;
+  gap: 2px 8px;
+}
+
+label.check input {
+  align-self: center;
 }
 
 .days,
@@ -322,7 +590,7 @@ ul.chosen {
 ul.dirs {
   display: flex;
   flex-wrap: wrap;
-  gap: 4px;
+  gap: 6px;
   max-height: 30vh;
   overflow: auto;
 }
@@ -332,10 +600,205 @@ ul.chosen li {
   gap: 8px;
   align-items: center;
   justify-content: space-between;
+  padding: 4px 0;
   overflow-wrap: anywhere;
+}
+
+ul.chosen li + li {
+  border-top: 1px solid var(--line);
 }
 
 dialog.wizard .errors .message {
   margin: 4px 0 0;
   color: var(--warn-text);
+}
+
+/* Fingers: every control at least 44px high. */
+@media (pointer: coarse), (max-width: 600px) {
+  :root {
+    --control: 44px;
+  }
+
+  label.check,
+  fieldset.choice label {
+    align-items: center;
+    min-height: 44px;
+  }
+
+  input[type="checkbox"],
+  input[type="radio"] {
+    width: 20px;
+    height: 20px;
+  }
+
+  summary {
+    padding: 11px 0;
+    line-height: 22px;
+  }
+}
+
+/* A list wider than its panel (a long word in a name) scrolls in its own box, never the page. */
+div.list {
+  overflow-x: auto;
+}
+
+/* A list is a table only where the page has its full width (main's 960px), which holds the widest one, the plans'
+   in Italian with its buttons on one line (measured: 847px of the 886px there). Narrower, each row is a card. */
+@media (max-width: 960px) {
+  /* A table is a card per row: each cell under its column's name, the buttons at the bottom. */
+  table.list,
+  table.list tbody,
+  table.list tr,
+  table.list td {
+    display: block;
+  }
+
+  table.list thead {
+    display: none;
+  }
+
+  table.list tr {
+    margin: 0 0 10px;
+    padding: 10px 12px;
+    border: 1px solid var(--line);
+    border-radius: var(--radius);
+  }
+
+  table.list tbody tr:hover {
+    background: none;
+  }
+
+  table.list td {
+    padding: 3px 0;
+    border: 0;
+  }
+
+  table.list td[data-label]:not(:first-child)::before {
+    content: attr(data-label);
+    display: block;
+    color: var(--muted);
+    font-size: 12px;
+    font-weight: 600;
+  }
+
+  table.list td:first-child {
+    font-size: 15px;
+  }
+
+  table.list td.when {
+    white-space: normal;
+  }
+
+  table.list td.actions {
+    width: auto;
+    margin-top: 8px;
+    padding-top: 10px;
+    border-top: 1px solid var(--line);
+    white-space: normal;
+    text-align: left;
+  }
+
+  td.actions > div {
+    display: flex;
+    flex-wrap: wrap;
+  }
+}
+
+/* A phone: one column, nothing wider than the screen. */
+@media (max-width: 600px) {
+  main {
+    padding: 12px 10px 24px;
+  }
+
+  main > section {
+    padding: 14px 14px 16px;
+  }
+
+  h1 {
+    margin-bottom: 12px;
+    font-size: 20px;
+  }
+
+  /* iOS zooms into a field whose text is under 16px. */
+  input,
+  select,
+  textarea {
+    font-size: 16px;
+  }
+
+  button {
+    white-space: normal;
+  }
+
+  .banner button {
+    width: 100%;
+  }
+
+  form.destination {
+    margin-right: -4px;
+    margin-left: -4px;
+    padding: 12px;
+  }
+
+  /* A dialog fills the screen. */
+  dialog {
+    --pad-y: 16px;
+    --pad-x: 16px;
+    width: 100%;
+    max-width: 100%;
+    height: 100%;
+    max-height: 100%;
+    margin: 0;
+    border: 0;
+    border-radius: 0;
+  }
+
+  /* The password asks for one field: a sheet at the top, over the dialog that asked for it, clear of the keyboard
+     that its field opens. */
+  dialog.password {
+    inset: 0 0 auto;
+    width: 100%;
+    height: auto;
+    border-radius: 0 0 12px 12px;
+  }
+
+  /* Its content in a column, the buttons at the bottom of the screen however little is above them. */
+  dialog[open] {
+    display: flex;
+    flex-direction: column;
+  }
+
+  dialog[open] > * {
+    flex-shrink: 0;
+  }
+
+  dialog > .buttons:last-child {
+    margin-top: auto;
+  }
+
+  dialog > .buttons:last-child button,
+  dialog > form > .buttons:last-child button,
+  td.actions button {
+    flex: 1 1 auto;
+  }
+
+  .digests,
+  .digests tbody,
+  .digests tr,
+  .digests th,
+  .digests td {
+    display: block;
+  }
+
+  .digests th {
+    padding: 6px 0 0;
+  }
+
+  .digests td {
+    padding: 0;
+  }
+
+  ul.dirs {
+    max-height: none;
+  }
 }

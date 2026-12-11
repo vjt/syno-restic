@@ -221,7 +221,7 @@ export const STRINGS = {
       "The plan is saved but waits for approval (Save asks again, Cancel leaves it waiting): {error}",
     "plans.loading": "Reading the plans…",
     "plans.load_failed": "Cannot read the plans: {error}",
-    "plans.none": "No plan yet.",
+    "plans.none": "No plan yet: New plan backs up folders to one of the destinations below, on a schedule.",
     "plans.engine_first": "Install the engine first: until then no plan can be created or approved.",
     "plans.col.name": "Name",
     "plans.col.where": "Destination and folder",
@@ -514,7 +514,8 @@ export const STRINGS = {
       "Il piano è salvato ma attende l'approvazione (Salva la chiede di nuovo, Annulla lo lascia in attesa): {error}",
     "plans.loading": "Lettura dei piani…",
     "plans.load_failed": "Impossibile leggere i piani: {error}",
-    "plans.none": "Ancora nessun piano.",
+    "plans.none":
+      "Ancora nessun piano: Nuovo piano fa il backup di cartelle su una delle destinazioni qui sotto, a orari fissi.",
     "plans.engine_first": "Prima installa il motore: fino ad allora nessun piano si può creare né approvare.",
     "plans.col.name": "Nome",
     "plans.col.where": "Destinazione e cartella",

@@ -116,9 +116,13 @@ for b in restic rclone; do
   set -- $(grep "^$b " "$pins")
   url=${4:-}
   file=${url##*/}
+  case $b in
+    restic) repo=vjt/restic-synology ;; # restic with the DSM ACL patch (README «DSM's ACLs»)
+    rclone) repo=rclone/rclone ;;
+  esac
   case "$url" in
-    "https://github.com/$b/$b/releases/download/"*"$goarch"*) ;;
-    *) echo "scripts/pins: $b's URL is not a $b release for $goarch: $url" >&2; bad=1 ;;
+    "https://github.com/$repo/releases/download/"*"$goarch"*) ;;
+    *) echo "scripts/pins: $b's URL is not a $repo release for $goarch: $url" >&2; bad=1 ;;
   esac
   if [ "$#" != 4 ] || [ "$2" != "$(grep " $file\$" "$sums" | cut -d' ' -f1)" ]; then
     echo "scripts/pins: $b's archive digest is not tools/bins.sha256's for $file" >&2

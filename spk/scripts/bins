@@ -1,7 +1,7 @@
 # shellcheck shell=sh
 # Sourced by the lifecycle scripts: restic and rclone are not in the package, they are downloaded when DSM installs
 # or upgrades it. Each line of scripts/pins (written by tools/build-spk.sh) is
-#   <name> <SHA-256 of the upstream release archive> <SHA-256 of the program in it> <archive URL>
+#   <name> <SHA-256 of the release archive> <SHA-256 of the program in it> <archive URL>
 # and the program's digest is the one ui/engine.json carries. bins_place <dir> [<seed dir>] makes <dir>/restic and
 # <dir>/rclone those programs: one already there that hashes to its pin is kept; otherwise it is linked or copied
 # from <seed dir> when the file there hashes to the pin, or else downloaded, the archive checked against its pin,

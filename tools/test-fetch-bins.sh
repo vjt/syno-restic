@@ -12,7 +12,7 @@ if SUMS=$work/no-rclone.sums tools/fetch-bins.sh amd64 "$work/out1"; then
   exit 1
 fi
 
-{ cat tools/bins.sha256; grep restic_0.20.0_linux_amd64 tools/bins.sha256; } > "$work/dup.sums"
+{ cat tools/bins.sha256; grep -F restic_0.20.0-syno.1_linux_amd64 tools/bins.sha256; } > "$work/dup.sums"
 if SUMS=$work/dup.sums tools/fetch-bins.sh amd64 "$work/out2"; then
   echo "FAIL: fetch-bins.sh accepted a sums file with a duplicate restic line" >&2
   exit 1

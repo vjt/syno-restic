@@ -39,13 +39,14 @@ type Handler func(ctx context.Context, s *Server, params json.RawMessage) (any, 
 // handlers maps method names to their handlers; each file that adds methods registers them in an init.
 var handlers = map[string]Handler{"status": status}
 
-// Server carries what the handlers need. Gate decides who may call; the rest is where things live.
+// Server carries what the handlers need. Gate decides who may call; the rest is where things live, and Host is this
+// NAS's name as restic records it in a snapshot.
 type Server struct {
 	Gate interface {
 		Admin() (string, error)
 	}
-	Version, Var, Bin, StateDir, PackagesDir string
-	Timeout                                  time.Duration
+	Version, Var, Bin, StateDir, PackagesDir, Host string
+	Timeout                                        time.Duration
 }
 
 type userKey struct{}

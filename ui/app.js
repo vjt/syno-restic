@@ -10,6 +10,7 @@ import { t, setLang, pickLang } from "./lib/i18n.js";
 import { engineState, installEngine, installScript, isCurrent } from "./lib/engine.js";
 import { INSTALL_TASK } from "./lib/tasks.js";
 import { mountDestinations } from "./views/destinations.js";
+import { mountHistory } from "./views/history.js";
 import { mountMaintenance, mountPlans } from "./views/plans.js";
 
 const RELEASES = "https://github.com/vjt/syno-restic/releases";
@@ -18,9 +19,27 @@ const PROGRAMS = ["syno-restic", "restic", "rclone"];
 // reads from the API it reads itself, after mount returns, and shows its own failures.
 const VIEWS = [
   ["plans", mountPlans],
+  ["history", mountHistory],
   ["destinations", mountDestinations],
   ["maintenance", mountMaintenance],
 ];
+
+/**
+ * Each view's section, made after the one before it where the page has none: a browser may still hold the
+ * index.html of a release before the view existed.
+ */
+function sections() {
+  let previous = null;
+  for (const [id] of VIEWS) {
+    let el = byId(id);
+    if (!el) {
+      el = h("section", { id });
+      if (previous) previous.after(el);
+      else byId("app").append(el);
+    }
+    previous = el;
+  }
+}
 
 const byId = (id) => document.getElementById(id);
 
@@ -182,6 +201,7 @@ function openEngineDialog(ctx) {
 /** Draws the banner and the views; a view that throws shows its error above the page, as a failed call does. */
 function render(ctx) {
   try {
+    sections();
     renderBanner(ctx);
     for (const [id, mount] of VIEWS) mount(byId(id), ctx);
   } catch (err) {

@@ -336,6 +336,60 @@ func (r *Restic) runQuiet(ctx context.Context, name string, args ...string) erro
 	}
 }
 
+// Snapshot is a snapshot as `restic snapshots --json` lists it, the fields read here.
+type Snapshot struct {
+	ID      string    `json:"id"`
+	ShortID string    `json:"short_id"`
+	Time    time.Time `json:"time"`
+}
+
+// maxSnapshotsOutput bounds what Snapshots reads of restic's listing: a snapshot is a few hundred bytes plus its paths.
+const maxSnapshotsOutput = 16 << 20
+
+// Snapshots lists the snapshots of host with tag, without a lock: it only reads, and a running backup, forget or
+// prune must not make it wait. Exit 10 and 12 map to ErrNoRepository and ErrWrongPassword, as runQuiet's.
+func (r *Restic) Snapshots(ctx context.Context, host, tag string) ([]Snapshot, error) {
+	stderr := &tail{n: 5}
+	stdout := &limitBuffer{max: maxSnapshotsOutput}
+	cmd := r.command(ctx, "--no-lock", "snapshots", "--json", "--host", host, "--tag", tag)
+	cmd.Stdout, cmd.Stderr = stdout, stderr
+	if err := cmd.Run(); err != nil {
+		switch code := exitCode(err); code {
+		case 10:
+			return nil, fmt.Errorf("restic snapshots: %w", ErrNoRepository)
+		case 12:
+			return nil, fmt.Errorf("restic snapshots: %w", ErrWrongPassword)
+		default:
+			return nil, fmt.Errorf("restic snapshots: exit code %d: %w: %s", code, err, stderr)
+		}
+	}
+	if stdout.over {
+		return nil, fmt.Errorf("restic snapshots: listing over %d bytes", maxSnapshotsOutput)
+	}
+	var list []Snapshot
+	if err := json.Unmarshal(stdout.b, &list); err != nil {
+		return nil, fmt.Errorf("restic snapshots: %w", err)
+	}
+	return list, nil
+}
+
+// limitBuffer keeps what is written to it up to max bytes, and says whether more came.
+type limitBuffer struct {
+	b    []byte
+	max  int
+	over bool
+}
+
+func (l *limitBuffer) Write(p []byte) (int, error) {
+	if room := l.max - len(l.b); len(p) > room {
+		l.b = append(l.b, p[:max(room, 0)]...)
+		l.over = true
+		return len(p), nil
+	}
+	l.b = append(l.b, p...)
+	return len(p), nil
+}
+
 // Init creates the repository.
 func (r *Restic) Init(ctx context.Context) error { return r.runQuiet(ctx, "init") }
 

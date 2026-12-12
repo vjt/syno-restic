@@ -620,6 +620,225 @@ dialog.wizard .errors .message {
   color: var(--warn-text);
 }
 
+/* The history: per plan the «now» panel, a few figures, two charts and the runs. */
+article.history + article.history {
+  margin-top: 24px;
+  padding-top: 16px;
+  border-top: 1px solid var(--line);
+}
+
+.now-panel {
+  padding: 12px 14px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: var(--panel);
+}
+
+dl.now {
+  display: grid;
+  grid-template-columns: minmax(10em, max-content) minmax(0, 1fr);
+  gap: 6px 16px;
+  margin: 0;
+}
+
+dl.now + dl.now {
+  margin-top: 6px;
+}
+
+dl.now dt {
+  color: var(--muted);
+  font-weight: 600;
+}
+
+dl.now dd {
+  min-width: 0;
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+dl.now dd > .state,
+table.runs .state {
+  display: inline-flex;
+  margin: 0 4px 0 0;
+}
+
+dl.now .message {
+  margin: 0;
+}
+
+small.source,
+small.error-text {
+  display: block;
+}
+
+small.error-text {
+  color: var(--error);
+  overflow-wrap: anywhere;
+}
+
+/* An outcome: its word on its colour, never the colour alone. */
+.state.ok {
+  background: var(--ok-bg);
+  color: var(--ok);
+}
+
+.state.partial {
+  background: var(--warn-bg);
+  color: var(--warn-text);
+}
+
+.state.failed {
+  background: var(--error-bg);
+  color: var(--error);
+}
+
+.state.running {
+  background: var(--accent-bg);
+  color: var(--accent-dark);
+}
+
+.figures {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+  gap: 10px;
+  margin: 14px 0;
+}
+
+.figure {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+  padding: 10px 12px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+}
+
+.figure .label {
+  color: var(--muted);
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.figure strong {
+  font-size: 18px;
+  font-weight: 600;
+}
+
+/* A chart: columns in a flex row, each as tall as its share of the highest; the top value and the first and last
+   month around them. Hairlines, no box. */
+figure.chart {
+  margin: 16px 0;
+}
+
+figure.chart figcaption {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 16px;
+  justify-content: space-between;
+  margin-bottom: 6px;
+  font-weight: 600;
+}
+
+.legend {
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: 4px 12px;
+  color: var(--muted);
+  font-size: 12px;
+  font-weight: 500;
+}
+
+.legend > span {
+  display: inline-flex;
+  gap: 6px;
+  align-items: center;
+}
+
+.legend i {
+  width: 10px;
+  height: 10px;
+  border-radius: 2px;
+}
+
+.plot {
+  position: relative;
+  padding-top: 18px;
+}
+
+.plot .top,
+.axis {
+  color: var(--muted);
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+}
+
+.plot .top {
+  position: absolute;
+  top: 0;
+  left: 0;
+}
+
+.bars {
+  display: flex;
+  align-items: stretch;
+  height: 96px;
+  border-top: 1px solid var(--line);
+  border-bottom: 1px solid var(--line-strong);
+}
+
+.bar {
+  display: flex;
+  flex: 1 1 0;
+  flex-direction: column-reverse;
+  gap: 2px;
+  min-width: 0;
+}
+
+/* A bar is at most 24px wide, the rest of its column air. */
+.bar > span {
+  flex: none;
+  align-self: center;
+  width: 76%;
+  max-width: 24px;
+}
+
+.bar > span:last-child {
+  border-radius: 2px 2px 0 0;
+}
+
+.bar:hover > span {
+  opacity: 0.75;
+}
+
+.bar .ok,
+.bar .added,
+.legend .ok {
+  background: var(--accent);
+}
+
+.bar .failed,
+.legend .failed {
+  background: var(--error);
+}
+
+.axis {
+  display: flex;
+  justify-content: space-between;
+  margin-top: 4px;
+}
+
+div.list.runs h4 {
+  margin: 16px 0 8px;
+  font-size: 14px;
+  font-weight: 600;
+}
+
+table.runs td.num {
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
 /* Fingers: every control at least 44px high. */
 @media (pointer: coarse), (max-width: 600px) {
   :root {
@@ -708,6 +927,19 @@ div.list {
   td.actions > div {
     display: flex;
     flex-wrap: wrap;
+  }
+
+  /* A run's card: its start and outcome across, the numbers side by side under them. */
+  table.runs tr {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(110px, 1fr));
+    gap: 0 12px;
+  }
+
+  table.runs td:first-child,
+  table.runs td:nth-child(2),
+  table.runs td:nth-child(3) {
+    grid-column: 1 / -1;
   }
 }
 
@@ -807,5 +1039,14 @@ div.list {
 
   ul.dirs {
     max-height: none;
+  }
+
+  dl.now {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 0;
+  }
+
+  dl.now dd {
+    margin-bottom: 8px;
   }
 }

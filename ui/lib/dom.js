@@ -17,6 +17,7 @@ const KEYED = new Set([
   "timeout",
   "in_use",
   "type_changed",
+  "runs_unreadable",
 ]);
 
 // How long the address of a file handed to the browser lives: long enough for the browser to take the file.

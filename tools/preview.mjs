@@ -2,7 +2,8 @@
 // http://127.0.0.1:<port>/webman/3rdparty/syno-restic/index.html. It serves ui/ where DSM does and answers from the
 // files in test/fixtures/preview/: login.cgi with dsm.json's "login", entry.cgi with its "<api> <method> <id>" for a
 // request with an id when there is one (each task's own get), else its "<api> <method>", api.cgi with api.json's
-// "<method>", engine.json with engine.json. Anything else a fixture lacks answers error 103. A file's query is
+// "<method> <id>" for a body with an id when there is one (each plan's own history), else its "<method>", engine.json
+// with engine.json. Anything else a fixture lacks answers error 103. A file's query is
 // ignored: the loader asks for app.js?v=<the fixture's version>, the source tree's modules import each other plainly.
 // The fixtures are read on every request: edit one and reload the page. Not packaged.
 
@@ -59,8 +60,18 @@ async function answer(req, url) {
       const call = own in dsm ? own : general;
       return { ...json(dsm[call] ?? NO_METHOD), call };
     }
-    case `${PAGE}api.cgi`:
-      return json((await fixture("api.json"))[url.searchParams.get("method")] ?? NO_METHOD);
+    case `${PAGE}api.cgi`: {
+      const api = await fixture("api.json");
+      const method = url.searchParams.get("method");
+      let id;
+      try {
+        id = JSON.parse(body || "{}").id;
+      } catch {
+        id = undefined;
+      }
+      const own = `${method} ${id}`;
+      return json((id !== undefined && own in api ? api[own] : api[method]) ?? NO_METHOD);
+    }
     case `${PAGE}engine.json`:
       return json(await fixture("engine.json"));
   }

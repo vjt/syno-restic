@@ -26,6 +26,7 @@ import (
 	"github.com/vjt/syno-restic/internal/lock"
 	"github.com/vjt/syno-restic/internal/precheck"
 	"github.com/vjt/syno-restic/internal/restic"
+	"github.com/vjt/syno-restic/internal/runs"
 )
 
 // Env is everything a run depends on, so tests can fake all of it.
@@ -43,12 +44,15 @@ type Env struct {
 	FSRoot string // prefix of the source paths ("/" on the NAS)
 	Mounts func() (io.Reader, error)
 	Stderr io.Writer // the final result line; os.Stderr if nil
+	// ShareGID is the group that may read the plan's run records (the package's, so that its page shows them);
+	// 0 or below: root only.
+	ShareGID int
 }
 
-// keepRuns is how many run records and logs a plan keeps.
+// keepRuns is how many run records and logs of its own a plan keeps; imported records are not counted.
 const keepRuns = 60
 
-const tsLayout = "20060102T150405Z"
+const tsLayout = runs.TimeLayout
 
 // Record is the run summary file, runs/<plan>/<ts>.json.
 type Record struct {
@@ -263,6 +267,9 @@ func execute(ctx context.Context, env Env, planID, op string,
 			say("retention of %s: %v", t.dir, terr)
 		}
 	}
+	if serr := runs.Share(env.Root, planID, env.ShareGID); serr != nil {
+		say("run records: %v", serr)
+	}
 	say("%s (exit %d)", result, code)
 	return code
 }
@@ -275,8 +282,8 @@ func writeRecord(path string, rec *Record) error {
 	return os.WriteFile(path, append(b, '\n'), 0o600)
 }
 
-// trim removes the oldest files of dir ending in suffix, keeping the newest
-// keep. Names are UTC timestamps, so they sort by time.
+// trim removes the oldest of the engine's own files of dir ending in suffix (<ts><suffix>), keeping the newest
+// keep. Names are UTC timestamps, so they sort by time. Anything else, imported records included, stays.
 func trim(dir, suffix string, keep int) error {
 	entries, err := os.ReadDir(dir)
 	if err != nil {
@@ -284,7 +291,8 @@ func trim(dir, suffix string, keep int) error {
 	}
 	var names []string
 	for _, e := range entries {
-		if strings.HasSuffix(e.Name(), suffix) {
+		stamp, ok := strings.CutSuffix(e.Name(), suffix)
+		if ok && runs.IsNative(stamp+".json") {
 			names = append(names, e.Name())
 		}
 	}

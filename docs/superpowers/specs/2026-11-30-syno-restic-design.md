@@ -478,3 +478,23 @@ Replaces «Where things live» above.
 
 Run records and logs stay in root's state dir, as in milestone 1; how the page reads them is milestone 3's.
 Restore jobs come with milestone 4.
+
+## What milestone 3 changes so far (0.3.0)
+
+The run history in the page, and Hyper Backup's runs imported into it. These override the sections above where
+they disagree.
+
+1. **The page reads root's run records**: root keeps writing them in its state dir, and lets the package's group
+   read them (`runs/` and `runs/<id>/` 0750 `root:syno-restic`, records 0640), never write them; the logs stay
+   root's alone. No copy, no push into the package's dir. The API's `runs.list` returns a plan's records, both
+   kinds, with an outcome each (`ok`, `partial`, `failed`, `unknown`) and the values a record has, none invented.
+2. **Snapshots from the repository, read by the page**: `plans.snapshots` runs `restic snapshots --no-lock` with
+   the plan's saved password and the package's copy of its destination, for this NAS's snapshots with the plan's
+   tag. No count is stored by the engine: the page asks when it opens.
+3. **Hyper Backup's history**: `syno-restic import-hyperbackup`, run by root over ssh, reads Hyper Backup's
+   `synobackup.log` (runs, outcomes, file counts) and a task's `storage_statistics.db` through DSM's `sqlite3`
+   (bytes and sizes of the versions it keeps), and writes one record per Hyper Backup run,
+   `runs/<id>/<ts>.hyperbackup.json`. A version is joined to the first run of its task that started inside the
+   version's window and made a version; counts both sources have must agree. Re-running writes nothing new. The
+   engine's retention keeps its last 60 records of its own and ignores the imported ones.
+4. **Run state from Task Scheduler**: a run going is the newest entry of the plan's task history with no end.

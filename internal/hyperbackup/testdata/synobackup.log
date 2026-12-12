@@ -1,0 +1,26 @@
+info	2020/01/05 10:00:00	admin:	Setting of backup task [Cloud A] was created to backup to [backups/nas.hbk].
+info	2020/01/05 10:00:20	SYSTEM:	[Google Drive][Cloud A] Backup task started.
+info	2020/01/05 11:00:00	SYSTEM:	[Google Drive][Cloud A] Backup task finished successfully.
+info	2020/01/05 11:00:02	SYSTEM:	[Cloud A] Trigger version rotation.
+info	2020/01/12 03:00:03	SYSTEM:	[Google Drive][Cloud A] Backup task started.
+err	2020/01/12 04:10:00	SYSTEM:	[Google Drive][Cloud A] Exception occurred while backing up data. (The backup task was manually suspended.)
+err	2020/01/12 04:10:05	SYSTEM:	[Google Drive][Cloud A] Failed to backup data.
+info	2020/01/12 04:10:07	SYSTEM:	[Google Drive][Cloud A] Backup task was suspended (suspension complete).
+info	2020/01/12 09:00:00	SYSTEM:	[Google Drive][Cloud A] Started to resume backup task.
+warning	2020/01/13 03:00:05	SYSTEM:	[Google Drive][Cloud A] Scheduled backup had been skipped because that task was running backup
+info	2020/01/13 05:30:00	SYSTEM:	[Google Drive][Cloud A] Backup task finished successfully. [1000 files scanned] [1000 new files]
+info	2020/01/19 03:00:02	SYSTEM:	[Google Drive][Cloud A] Backup task started.
+info	2020/01/19 03:00:04	SYSTEM:	[Amazon Cloud Drive][Cloud B] Backup task started.
+warning	2020/01/19 03:05:00	SYSTEM:	[Google Drive][Cloud A] Incomplete file backup. (The file is a special file.) [share/dir/socket]
+info	2020/01/19 03:40:00	SYSTEM:	[Google Drive][Cloud A] Backup task finished successfully. [1010 files scanned] [12 new files] [3 files modified] [995 files unchanged]
+err	2020/01/19 03:41:00	SYSTEM:	[Amazon Cloud Drive][Cloud B] Exception occurred while backing up data. (The backup task was cancelled.)
+err	2020/01/19 03:41:04	SYSTEM:	[Amazon Cloud Drive][Cloud B] Backup data was cancelled.
+err	2020/01/19 03:41:05	SYSTEM:	[Amazon Cloud Drive][Cloud B] Backup task was cancelled.
+info	2020/01/26 03:00:01	SYSTEM:	[Google Drive][Cloud A] Backup task started.
+warning	2020/01/26 03:00:09	SYSTEM:	[Google Drive][Cloud A] Backup folder [secret] failed. (The backup source shared folder is encrypted and not mounted. Please mount the backup source shared folder and try again.)
+warning	2020/01/26 03:20:00	SYSTEM:	[Google Drive][Cloud A] Backup task was partially completed.
+info	2020/02/02 03:00:02	SYSTEM:	[Google Drive][Cloud A] Backup task started.
+info	2020/02/06 09:00:00	SYSTEM:	[Google Drive][Cloud A] Backup task started.
+err	2020/02/06 09:01:00	SYSTEM:	[Google Drive][Cloud A] Failed to run backup task.
+info	2020/02/09 03:00:02	SYSTEM:	[Google Drive][Cloud A] Backup task started.
+info	2020/02/09 04:00:00	SYSTEM:	[Google Drive][Cloud A] Backup integrity check has started.

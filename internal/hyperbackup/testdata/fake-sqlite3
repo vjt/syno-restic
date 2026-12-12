@@ -1,0 +1,7 @@
+#!/bin/sh
+# Test double for sqlite3. FAKE_SQLITE3_ARGS: file receiving argv (one per line). FAKE_SQLITE3_STDOUT: text for
+# stdout, FAKE_SQLITE3_STDERR: for stderr. FAKE_SQLITE3_EXIT: exit status (default 0).
+printf '%s\n' "$@" > "$FAKE_SQLITE3_ARGS"
+[ -n "$FAKE_SQLITE3_STDOUT" ] && printf '%s\n' "$FAKE_SQLITE3_STDOUT"
+[ -n "$FAKE_SQLITE3_STDERR" ] && printf '%s\n' "$FAKE_SQLITE3_STDERR" >&2
+exit "${FAKE_SQLITE3_EXIT:-0}"

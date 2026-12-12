@@ -7,10 +7,11 @@ restores set up from its own interface, with DSM's Task Scheduler running the jo
 The repository stays a plain restic repository, readable with the restic CLI and no app.
 
 Work in progress, built one milestone at a time: see the [design](docs/superpowers/specs/2026-11-30-syno-restic-design.md)
-and the [milestones](https://github.com/vjt/syno-restic/issues). What works today (milestone 2): Google Drive and
-SFTP destinations, and backup plans made in the package's page and run as root by Task Scheduler on the schedule
-set there. Not yet: the run history and statistics (milestone 3), browsing and restoring snapshots (milestone 4).
-Until then a restore is done with restic itself, from the recovery kit.
+and the [milestones](https://github.com/vjt/syno-restic/issues). What works today: Google Drive and SFTP
+destinations, backup plans made in the package's page and run as root by Task Scheduler on the schedule set there,
+and each plan's history, with the runs Hyper Backup made before it imported from Hyper Backup's own log. Not yet:
+the repository's size (milestone 3), browsing and restoring snapshots (milestone 4). Until then a restore is done
+with restic itself, from the recovery kit.
 
 Developed on DSM 7.2.2 with an Intel NAS (`x86_64`). The ARM package (`armv8`) is built, but has never been
 installed on a NAS.
@@ -278,6 +279,61 @@ plan keeps it as it is. A task disabled in Task Scheduler says so in the list; e
 **Delete** deletes the plan's tasks and the plan. The backups stay in the destination, and root's copy of the plan
 stays in the state dir until «Prepare for uninstall».
 
+## The history
+
+Below the plans, each plan's history:
+
+- **Now**: the last backup (its outcome, when it ended, how long it took, its error), the last successful one when
+  the last failed, a run going now (from Task Scheduler), the next run, and the snapshots: how many the plan has in
+  its repository and the latest. The snapshots are read when the page opens, with `restic snapshots` without a lock
+  (a backup or a prune going on does not make it wait), counting this NAS's snapshots with the plan's tag: the ones
+  its retention applies to.
+- **Figures**: the runs and how many did not succeed, since when, the typical backup's length (the median of the
+  last 10 that succeeded), the data added in the last 30 days (out of the backups whose record says it), and the
+  size of the sources the last backup read.
+- **Charts**: backups per month (succeeded, and failed or with no outcome), and the data added per month from the
+  first month whose records say it.
+- **Runs**: every run, newest first, ten at a time: when, by restic or by Hyper Backup (with its task's name), the
+  outcome, how long, the files new and changed, the data added, the size. A value the run's record does not have is
+  a dash, never a zero.
+
+The history is root's (`runs/<id>/` in the state dir). Since 0.3.0 the engine lets the package's group read it,
+never write it: an upgrade from an earlier release shows «not readable yet» until the plan's next run.
+
+## Importing Hyper Backup's history
+
+Hyper Backup keeps a log of every run of every task, and for each task a database of what its versions stored.
+`import-hyperbackup` turns both into runs of a plan, so the history goes back to before syno-restic. It runs as root
+over ssh, on the NAS whose log it is (the log's times are the NAS's local time), into a plan this NAS has approved:
+
+```
+sudo /volume1/@syno-restic/bin/syno-restic import-hyperbackup <plan id> \
+  --log /var/log/synolog/synobackup.log \
+  --log /volume1/@appdata/HyperBackup/log/synolog/synobackup.log \
+  --stats '/volume1/@img_bkp_cache/<task's cache>/<target>.hbk/storage_statistics.db' \
+  --task 'My backup'
+```
+
+- `--log`: Hyper Backup's `synobackup.log` (DSM writes it in English). Give every copy you have: on DSM 7 the log
+  moved from `/var/log/synolog/` to Hyper Backup's own folder, and a run in two logs counts once. A log line that
+  ends a run gives its outcome: finished successfully, partially completed, failed, cancelled or suspended (a run
+  resumed later is a run of its own); the line before it says why it failed. A run whose log has no end (the next
+  one started first) has no outcome.
+- `--stats` and `--task`: the database of one task, and that task's name as Hyper Backup shows it. It holds the
+  versions the task still keeps (on the NAS this was developed on, its last year): each one's bytes go to the run
+  that made it, the first run that made a version after the version's start (a run suspended and resumed makes its
+  version in the run that resumed it). Where the log and the database both count a version's files they must agree,
+  or nothing is imported. Optional: without it the runs have their times, outcome and files, and no bytes.
+- The records are `runs/<id>/<UTC start>.hyperbackup.json`, `"source": "hyperbackup"`, with restic's names for what
+  means the same (`files_new`, `files_changed`, `files_unmodified`, and `data_added`: the version's data before
+  compression), and the rest under `hyperbackup` with Hyper Backup's own names and units (the task, its result,
+  `files_scanned`, `files_removed`, the version, `data_added_compressed`, `source_size_kb`, `target_size_kb`). A
+  value neither source has is absent. They have no exit code: Hyper Backup had none.
+- Importing again writes only what changed: the same logs give the same records. The engine's retention (its last
+  60 runs) neither counts nor removes them. The engine's own records are never touched.
+- It reads the database with DSM's `sqlite3`, read-only, and reads the logs: Hyper Backup, its tasks and its data
+  are left alone, so it can run before Hyper Backup is uninstalled, and again after a last Hyper Backup run.
+
 ## Uninstall
 
 1. In syno-restic, under «Before you uninstall», press **Prepare for uninstall**. It lists what goes and asks for
@@ -360,7 +416,9 @@ runs or writes anything in a directory the package's user can write.
   cache/  tmp/                      700   restic's cache, TMPDIR of restic and rclone
   run/                              700   <id>.lock, <id>.progress
   dumps/<id>/                       700   DSM configuration, PostgreSQL and ACL dumps, staged before a backup
-  runs/<id>/<UTC>.json              600   one record per run (the last 60 are kept)
+  runs/<id>/                        750   group syno-restic: the package's page reads the history
+  runs/<id>/<UTC>.json              640   one record per run (the last 60 are kept)
+  runs/<id>/<UTC>.hyperbackup.json  640   one record per Hyper Backup run, imported (all are kept)
   logs/<id>/<UTC>.log               600   one log per run (the last 60 are kept)
 ```
 

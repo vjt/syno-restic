@@ -176,6 +176,7 @@ function figureTiles(t, f) {
  */
 function charts(t, { months: all, addedFrom }) {
   const out = [];
+  if (all.length === 0) return out; // runs, but no backup among them: prune and check only
   const maxRuns = Math.max(...all.map((m) => m.ok + m.failed));
   out.push(
     chart({

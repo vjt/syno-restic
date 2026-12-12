@@ -379,8 +379,8 @@ func sameRun(a, b Run) bool {
 // Outcome of Write: how many records were written (new or changed) and how many were already there as they are.
 type Outcome struct{ Written, Unchanged int }
 
-// Write puts the records into root's runs/<plan>/ as <start>.hyperbackup.json, group gid as runs.Share does (below
-// 0: root only). A record already there with the same bytes is left alone, so importing again adds nothing; one
+// Write puts the records into root's runs/<plan>/ as <start>.hyperbackup.json, shared with group gid as runs.Share
+// does (0 or below: root's alone). A record already there with the same bytes is left alone, so importing again adds nothing; one
 // with other bytes is replaced. Two runs with the same start (two tasks in the same second) are refused before
 // anything is written. Nothing else in the directory is touched.
 func Write(root, plan string, recs []Record, gid int) (Outcome, error) {

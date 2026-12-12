@@ -1,9 +1,10 @@
 #!/bin/sh
 # Test double for restic. FAKE_RESTIC_ARGS: file receiving argv (one per line);
 # its ".env" sibling receives the environment. FAKE_RESTIC_STDERR: text for stderr.
-# FAKE_RESTIC_EXIT: exit status (default 0).
+# FAKE_RESTIC_EXIT: exit status (default 0). FAKE_RESTIC_STDOUT: text for stdout.
 printf '%s\n' "$@" > "$FAKE_RESTIC_ARGS"
 env > "$FAKE_RESTIC_ARGS.env"
+[ -n "$FAKE_RESTIC_STDOUT" ] && printf '%s\n' "$FAKE_RESTIC_STDOUT"
 [ -n "$FAKE_RESTIC_STDERR" ] && printf '%s\n' "$FAKE_RESTIC_STDERR" >&2
 # FAKE_RESTIC_IGNORE_INT: seconds to sleep with SIGINT ignored.
 [ -n "$FAKE_RESTIC_IGNORE_INT" ] && { trap '' INT; exec sleep "$FAKE_RESTIC_IGNORE_INT"; }

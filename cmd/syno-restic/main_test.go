@@ -151,3 +151,63 @@ func TestStateDir(t *testing.T) {
 		}
 	}
 }
+
+func TestImportUsage(t *testing.T) {
+	for _, args := range [][]string{
+		{"import-hyperbackup"},
+		{"import-hyperbackup", "p1"},
+		{"import-hyperbackup", "p1", "--stats", "db"},
+		{"import-hyperbackup", "p1", "--log", "l", "--stats", "db"},
+		{"import-hyperbackup", "p1", "--log", "l", "--task", "A"},
+		{"import-hyperbackup", "p1", "--log", "l", "extra"},
+	} {
+		var out, errb bytes.Buffer
+		if rc := run(args, &out, &errb); rc != 2 || !strings.Contains(errb.String(), "usage: syno-restic import-hyperbackup") {
+			t.Errorf("%v: rc=%d stderr=%q", args, rc, errb.String())
+		}
+	}
+}
+
+// Importing into a plan this NAS has not approved is refused before anything is written.
+func TestImportNeedsAnApprovedPlan(t *testing.T) {
+	root := t.TempDir()
+	var out, errb bytes.Buffer
+	args := []string{"import-hyperbackup", "p1", "--log", "../../internal/hyperbackup/testdata/synobackup.log", "--root", root}
+	if rc := run(args, &out, &errb); rc != 1 || !strings.Contains(errb.String(), "not approved") {
+		t.Fatalf("rc=%d stderr=%q", rc, errb.String())
+	}
+	if entries, _ := os.ReadDir(root); len(entries) != 0 {
+		t.Errorf("state dir written: %v", entries)
+	}
+}
+
+// The log's runs go into the plan's history; the same log twice, or a second import, adds nothing.
+func TestImportHyperBackup(t *testing.T) {
+	root := t.TempDir()
+	if err := os.MkdirAll(filepath.Join(root, "etc", "p1"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(root, "etc", "p1", "bundle.json"), []byte("{}"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	log := "../../internal/hyperbackup/testdata/synobackup.log"
+	args := []string{"import-hyperbackup", "p1", "--log", log, "--log", log, "--root", root}
+	var out, errb bytes.Buffer
+	if rc := run(args, &out, &errb); rc != 0 {
+		t.Fatalf("rc=%d stderr=%q", rc, errb.String())
+	}
+	for _, want := range []string{"8 runs: 3 success, 1 partial, 2 failed, 1 cancelled, 0 suspended, 1 with no end",
+		"8 records written, 0 already there", "1 runs still going"} {
+		if !strings.Contains(out.String(), want) {
+			t.Errorf("output lacks %q: %s", want, out.String())
+		}
+	}
+	files, _ := filepath.Glob(filepath.Join(root, "runs", "p1", "*.hyperbackup.json"))
+	if len(files) != 8 {
+		t.Fatalf("%d records", len(files))
+	}
+	out.Reset()
+	if rc := run(args, &out, &errb); rc != 0 || !strings.Contains(out.String(), "0 records written, 8 already there") {
+		t.Fatalf("again: rc=%d out=%q stderr=%q", rc, out.String(), errb.String())
+	}
+}

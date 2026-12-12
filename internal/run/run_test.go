@@ -567,6 +567,8 @@ func TestUnlockFailureIsExit1(t *testing.T) {
 	}
 }
 
+// The engine keeps its newest 60 records and logs; the records imported from Hyper Backup, older than all of them,
+// are not its own: they neither count nor go.
 func TestKeepsNewest60(t *testing.T) {
 	f := newFixture(t)
 	for i := 0; i < 61; i++ {
@@ -574,16 +576,61 @@ func TestKeepsNewest60(t *testing.T) {
 		write(t, filepath.Join(f.env.Root, "runs", "p1", name+".json"), "{}")
 		write(t, filepath.Join(f.env.Root, "logs", "p1", name+".log"), "x")
 	}
+	for i := 0; i < 70; i++ {
+		write(t, filepath.Join(f.env.Root, "runs", "p1", fmt.Sprintf("2018%04dT000000Z.hyperbackup.json", i+1)), "{}")
+	}
 	if rc := Backup(context.Background(), f.env, "p1"); rc != 0 {
 		t.Fatalf("rc = %d", rc)
 	}
-	for _, g := range []string{"runs/p1/*.json", "logs/p1/*.log"} {
+	for _, g := range []string{"runs/p1/*Z.json", "runs/p1/*.hyperbackup.json", "logs/p1/*.log"} {
 		files, _ := filepath.Glob(filepath.Join(f.env.Root, g))
-		if len(files) != 60 {
-			t.Errorf("%s: %d files, want 60", g, len(files))
+		want := 60
+		if strings.Contains(g, "hyperbackup") {
+			want = 70
 		}
-		if _, err := os.Stat(filepath.Join(f.env.Root, strings.Replace(g, "*", "20200001T000000Z", 1))); err == nil {
-			t.Errorf("%s: oldest survived", g)
+		if len(files) != want {
+			t.Errorf("%s: %d files, want %d", g, len(files), want)
+		}
+	}
+	for _, p := range []string{"runs/p1/20200001T000000Z.json", "logs/p1/20200001T000000Z.log"} {
+		if _, err := os.Stat(filepath.Join(f.env.Root, p)); err == nil {
+			t.Errorf("%s: oldest survived", p)
+		}
+	}
+}
+
+// With a group to share with, the run's record is readable by it, and so are the records before it; the logs are
+// not.
+func TestRecordsSharedWithTheGroup(t *testing.T) {
+	gid := os.Getgid()
+	if gid == 0 {
+		t.Skip("running as group root: sharing with it is a no-op")
+	}
+	f := newFixture(t)
+	f.env.ShareGID = gid
+	old := filepath.Join(f.env.Root, "runs", "p1", "20200101T000000Z.json")
+	write(t, old, "{}")
+	if rc := Backup(context.Background(), f.env, "p1"); rc != 0 {
+		t.Fatalf("rc = %d, stderr %q", rc, f.stderr)
+	}
+	recs, _ := filepath.Glob(filepath.Join(f.env.Root, "runs", "p1", "*.json"))
+	if len(recs) != 2 {
+		t.Fatalf("records: %v", recs)
+	}
+	for _, p := range append(recs, filepath.Join(f.env.Root, "runs"), filepath.Join(f.env.Root, "runs", "p1")) {
+		fi, err := os.Stat(p)
+		want := os.FileMode(0o640)
+		if fi != nil && fi.IsDir() {
+			want = 0o750
+		}
+		if err != nil || fi.Mode().Perm() != want {
+			t.Errorf("%s: %v, %v, want %o", p, fi, err, want)
+		}
+	}
+	logs, _ := filepath.Glob(filepath.Join(f.env.Root, "logs", "p1", "*.log"))
+	for _, p := range append(logs, filepath.Join(f.env.Root, "logs")) {
+		if fi, err := os.Stat(p); err != nil || fi.Mode().Perm()&0o077 != 0 {
+			t.Errorf("%s: %v, %v: not root's alone", p, fi, err)
 		}
 	}
 }
